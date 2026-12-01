@@ -1,4 +1,4 @@
-import { Controller, Post, Body, Get, UseGuards, Request } from '@nestjs/common';
+import { Controller, Post, Body, Get, UseGuards, Request, HttpStatus, HttpCode } from '@nestjs/common';
 import { AuthService } from './auth.service.js';
 import { AuthGuard } from './auth.guard.js';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
@@ -17,11 +17,13 @@ export class AuthController {
     }
 
     @UseGuards(ThrottlerGuard)
+    @HttpCode(HttpStatus.OK)
     @Post('login')
     async login(@Body() dto: LoginDto) {
         return this.authService.login(dto);
     }
 
+    @HttpCode(HttpStatus.OK)
     @Post('refresh')
     async refresh(@Body() dto: RefreshDto) {
         return this.authService.refresh(dto);
