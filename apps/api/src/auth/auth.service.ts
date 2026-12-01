@@ -132,7 +132,7 @@ export class AuthService {
                 access_token: new_access_token,
                 refresh_token: new_refresh_token,
             };
-        } catch (error) {
+        } catch {
             // Tangkap error jika token expired atau invalid
             throw new UnauthorizedException('Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.');
         }
