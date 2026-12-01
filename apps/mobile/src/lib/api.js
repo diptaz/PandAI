@@ -1,10 +1,31 @@
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
+
 import { mockAuthApi } from './mockApi';
 
 // Client for the PandAI NestJS API, following the "API Contract | FE BE ML"
 // doc (section 1. Modul Autentikasi).
-// Set EXPO_PUBLIC_API_URL in apps/mobile/.env, e.g. http://192.168.1.10:3000
-// (a phone running Expo Go cannot reach "localhost" on your laptop).
-const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+function resolveApiUrl() {
+  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/$/, '');
+  }
+
+  const hostUri = Constants.expoConfig?.hostUri;
+  const host = hostUri?.split(':')[0];
+  if (host) {
+    return `http://${host}:3000`;
+  }
+
+  return Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
+}
+
+const API_URL = resolveApiUrl();
+if (typeof __DEV__ !== 'undefined' && __DEV__) {
+  console.log('[api] base URL:', API_URL);
+}
+
+const REQUEST_TIMEOUT_MS = 10_000;
 
 // Used when the server sends no message of its own.
 const FALLBACK_MESSAGES = {
@@ -25,6 +46,9 @@ export class ApiError extends Error {
 // Contract error shape: { statusCode, message, error? }.
 // NestJS validation errors may send `message` as an array.
 async function request(path, { method = 'GET', body, token } = {}) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
   let res;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -34,9 +58,12 @@ async function request(path, { method = 'GET', body, token } = {}) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      signal: controller.signal,
     });
   } catch {
     throw new ApiError(FALLBACK_MESSAGES[0], 0);
+  } finally {
+    clearTimeout(timeoutId);
   }
 
   const data = await res.json().catch(() => ({}));
