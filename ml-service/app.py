@@ -14,6 +14,7 @@ Memilih versi:
 """
 
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -21,10 +22,21 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 MODEL_DIR = Path(os.getenv("MODEL_DIR", "./models"))
+
+# Kunci internal BE -> ML. Harus sama dengan ML_API_KEY di backend (header X-API-Key).
+# Kosong/tidak di-set = pengecekan dimatikan (dev lokal & test).
+ML_API_KEY = os.getenv("ML_API_KEY", "")
+
+
+def cek_api_key(x_api_key: str | None = Header(default=None)):
+    if not ML_API_KEY:
+        return
+    if not x_api_key or not hmac.compare_digest(x_api_key, ML_API_KEY):
+        raise HTTPException(status_code=401, detail="X-API-Key tidak valid")
 
 
 def muat_model() -> tuple[str, dict]:
@@ -159,7 +171,8 @@ def health():
     }
 
 
-@app.post("/ml/predict-duration", response_model=PredictResponse)
+@app.post("/ml/predict-duration", response_model=PredictResponse,
+          dependencies=[Depends(cek_api_key)])
 def predict_duration(req: PredictRequest):
     f = req.features
     tipe, dikenali = petakan_type(f.type)

@@ -48,3 +48,4 @@ __pycache__/
 #agent
 .agents/
 .qa-docs/
+skills-lock.json

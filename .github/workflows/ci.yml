@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ============================================================================
@@ -30,17 +30,16 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      ml: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ml == 'true' || steps.filter.outputs.contracts == 'true' || steps.filter.outputs.ci == 'true' }}
-      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' || steps.filter.outputs.contracts == 'true' || steps.filter.outputs.ci == 'true' }}
+      ml: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ml == 'true' || steps.filter.outputs.ci == 'true' }}
+      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' || steps.filter.outputs.ci == 'true' }}
       mobile: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.mobile == 'true' || steps.filter.outputs.ci == 'true' }}
-      contracts: ${{ steps.filter.outputs.contracts == 'true' }}
-      ci: ${{ steps.filter.outputs.ci == 'true' }}
     steps:
       - name: Checkout repository for push diff
         if: github.event_name == 'push'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Detect changed paths
         if: github.event_name != 'workflow_dispatch'
@@ -53,13 +52,10 @@ jobs:
               - 'docker-compose.yml'
             backend:
               - 'apps/api/**'
+              - 'ml-service/tests/test_predict_contract.py'
               - 'docker-compose.yml'
             mobile:
               - 'apps/mobile/**'
-            contracts:
-              - 'contracts/**'
-              - 'ml-service/tests/test_predict_contract.py'
-              - 'docs/API_CONTRACT.md'
             ci:
               - '.github/workflows/ci.yml'
 
@@ -141,16 +137,14 @@ jobs:
       - name: Generate Prisma client (when schema exists)
         run: |
           if [ -f prisma/schema.prisma ]; then
-            npx prisma generate
-          else
-            echo "Skipping Prisma generate: prisma/schema.prisma not present yet."
+            npx --no-install prisma generate
           fi
 
       - name: Lint (Oxlint type-aware)
         run: npm run lint
 
       - name: TypeScript typecheck
-        run: npx tsc --noEmit
+        run: npx --no-install tsc --noEmit
 
       - name: Build NestJS application
         run: npm run build
@@ -188,33 +182,19 @@ jobs:
       - name: Validate Expo app configuration
         env:
           EXPO_NO_TELEMETRY: "1"
-        run: npx expo config --json > /dev/null
+        run: npx --no-install expo config --json > /dev/null
 
-      - name: Lint (when configured)
+      - name: Lint, typecheck & unit tests (when configured)
+        env:
+          CI: "true"
         run: |
-          if node -e "const p = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')); process.exit(p.scripts?.lint ? 0 : 1)"; then
-            npm run lint
+          npm run --if-present lint
+          if [ -f tsconfig.json ]; then
+            npx --no-install tsc --noEmit
           else
-            echo "::notice title=Mobile Lint Skipped::Script 'lint' belum dikonfigurasi di apps/mobile/package.json."
+            npm run --if-present typecheck
           fi
-
-      - name: TypeScript typecheck (when configured)
-        run: |
-          if node -e "const p = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')); process.exit(p.scripts?.typecheck ? 0 : 1)"; then
-            npm run typecheck
-          elif [ -f tsconfig.json ]; then
-            npx tsc --noEmit
-          else
-            echo "::notice title=Mobile Typecheck Skipped::apps/mobile belum memiliki tsconfig.json atau script 'typecheck' (masih berbasis JS)."
-          fi
-
-      - name: Unit tests (when configured)
-        run: |
-          if node -e "const p = JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')); const t = p.scripts?.test || ''; process.exit(t && !t.includes('no test specified') ? 0 : 1)"; then
-            CI=true npm test
-          else
-            echo "::notice title=Mobile Unit Tests Skipped::Script 'test' belum dikonfigurasi di apps/mobile/package.json."
-          fi
+          npm run --if-present test
 
   # ============================================================================
   # 5. Single Quality Gate — Satu-satunya Required Status Check di Branch Protection
@@ -232,48 +212,40 @@ jobs:
     steps:
       - name: Evaluate CI job results
         env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          ML_RESULT: ${{ needs.ml-service-ci.result }}
-          BACKEND_RESULT: ${{ needs.backend-ci.result }}
-          MOBILE_RESULT: ${{ needs.mobile-ci.result }}
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
+          ENTRIES=$(jq -r 'to_entries[] | "\(.key)=\(.value.result)"' <<< "$NEEDS_JSON")
+          if [ -z "$ENTRIES" ]; then
+            echo "::error::Failed to parse upstream job results."
+            exit 1
+          fi
+
           {
             echo "## PandAI CI Quality Gate Summary"
             echo ""
             echo "| Job | Result |"
             echo "| :--- | :--- |"
-            echo "| \`changes\` | \`${CHANGES_RESULT}\` |"
-            echo "| \`ml-service-ci\` | \`${ML_RESULT}\` |"
-            echo "| \`backend-ci\` | \`${BACKEND_RESULT}\` |"
-            echo "| \`mobile-ci\` | \`${MOBILE_RESULT}\` |"
+            jq -r 'to_entries[] | "| `\(.key)` | `\(.value.result)` |"' <<< "$NEEDS_JSON"
           } >> "$GITHUB_STEP_SUMMARY"
 
-          echo "changes=${CHANGES_RESULT}"
-          echo "ml-service-ci=${ML_RESULT}"
-          echo "backend-ci=${BACKEND_RESULT}"
-          echo "mobile-ci=${MOBILE_RESULT}"
-
-          if [ "${CHANGES_RESULT}" != "success" ]; then
-            echo "::error::Job 'changes' did not succeed (status: ${CHANGES_RESULT})."
-            exit 1
-          fi
+          echo "$ENTRIES"
 
           FAILED=0
-          for entry in "ml-service-ci:${ML_RESULT}" "backend-ci:${BACKEND_RESULT}" "mobile-ci:${MOBILE_RESULT}"; do
-            job="${entry%%:*}"
-            result="${entry#*:}"
-            if [ "${result}" = "failure" ] || [ "${result}" = "cancelled" ]; then
+          while IFS='=' read -r job result; do
+            if [ "$job" = "changes" ]; then
+              if [ "$result" != "success" ]; then
+                echo "::error::Job 'changes' did not succeed (status: ${result})."
+                FAILED=1
+              fi
+            elif [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::Job '${job}' ended with status '${result}'."
               FAILED=1
-            elif [ "${result}" != "success" ] && [ "${result}" != "skipped" ]; then
-              echo "::error::Job '${job}' ended with unexpected status '${result}'."
-              FAILED=1
             fi
-          done
+          done <<< "$ENTRIES"
 
-          if [ "${FAILED}" -ne 0 ]; then
+          if [ "$FAILED" -ne 0 ]; then
             echo "Quality Gate FAILED."
             exit 1
           fi
 
-          echo "Quality Gate PASSED: all required checks succeeded or were safely skipped."
+          echo "Quality Gate PASSED."
