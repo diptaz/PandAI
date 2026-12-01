@@ -1,0 +1,838 @@
+{
+  "info": {
+    "_postman_id": "a7f2b910-8c34-4b92-9f1a-3c8e2d10a036",
+    "name": "PandAI Backend Service (Import & Drag 'auth' ke 'backend')",
+    "description": "Koleksi Postman QA untuk modul Autentikasi NestJS (apps/api) berdasarkan .qa-docs/api-contract.md dan route aktual di auth.controller.ts.\n\nCara pakai di Postman Anda:\n1. Klik Import -> pilih file ini.\n2. Opsional: drag folder 'auth' ke dalam 'PandAI ML Service > backend' (lalu hapus collection sementara ini), atau jalankan langsung sebagai collection terpisah.\n3. Folder 'auth' memakai variabel 'backendBaseUrl' (default http://localhost:3000) sehingga tidak bentrok dengan 'baseUrl' ML Service (:8000).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "backendBaseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "testName",
+      "value": "QA Budi Santoso",
+      "type": "string"
+    },
+    {
+      "key": "testEmail",
+      "value": "qa.pandai.default@example.com",
+      "type": "string"
+    },
+    {
+      "key": "testPassword",
+      "value": "SecurePass123!",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "oldRefreshToken",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "auth",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('backendBaseUrl')) {",
+              "    pm.collectionVariables.set('backendBaseUrl', 'http://localhost:3000');",
+              "}",
+              "if (!pm.collectionVariables.get('testName')) {",
+              "    pm.collectionVariables.set('testName', 'QA Budi Santoso');",
+              "}",
+              "if (!pm.collectionVariables.get('testPassword')) {",
+              "    pm.collectionVariables.set('testPassword', 'SecurePass123!');",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "01 - Happy Path & Token Flow (P0)",
+          "item": [
+            {
+              "name": "01. Health Check - GET /",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 200', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Body mengembalikan Hello World!', function () {",
+                      "    pm.expect(pm.response.text()).to.eql('Hello World!');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    ""
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "02. Register - Happy Path (201)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const uniqueEmail = `qa.pandai.${Date.now()}@example.com`;",
+                      "pm.collectionVariables.set('testEmail', uniqueEmail);",
+                      "pm.collectionVariables.set('userId', '');",
+                      "pm.collectionVariables.set('accessToken', '');",
+                      "pm.collectionVariables.set('refreshToken', '');",
+                      "pm.collectionVariables.set('oldRefreshToken', '');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test('Struktur response sesuai api-contract.md', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(201);",
+                      "    pm.expect(json.message).to.eql('Akun berhasil dibuat');",
+                      "    pm.expect(json.user).to.be.an('object');",
+                      "    pm.expect(json.user.user_id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.user.name).to.eql(pm.collectionVariables.get('testName'));",
+                      "    pm.expect(json.user.email).to.eql(pm.collectionVariables.get('testEmail'));",
+                      "    pm.expect(json.user).to.not.have.property('password_hash');",
+                      "    pm.collectionVariables.set('userId', json.user.user_id);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{testName}}\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. Register - Duplicate Email (409)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 409 Conflict', function () {",
+                      "    pm.response.to.have.status(409);",
+                      "});",
+                      "pm.test('Pesan error duplikat email sesuai kontrak', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(409);",
+                      "    pm.expect(json.message).to.eql('Email sudah terdaftar');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"{{testName}}\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Login - Happy Path (Contract Expects 200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.access_token) {",
+                      "    pm.collectionVariables.set('accessToken', json.access_token);",
+                      "}",
+                      "if (json && json.refresh_token) {",
+                      "    pm.collectionVariables.set('refreshToken', json.refresh_token);",
+                      "}",
+                      "pm.test('HTTP status code adalah 200 OK sesuai api-contract.md (NestJS default POST = 201 jika belum pakai @HttpCode(200))', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Response berisi access_token, refresh_token, dan user', function () {",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.eql('Login berhasil');",
+                      "    pm.expect(json.access_token).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.refresh_token).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.user.user_id).to.eql(pm.collectionVariables.get('userId'));",
+                      "    pm.expect(json.user.email).to.eql(pm.collectionVariables.get('testEmail'));",
+                      "    pm.expect(json.user).to.not.have.property('password_hash');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "05. Profile - Valid Bearer Token (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Profil user & onboarding_status sesuai', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.user_id).to.eql(pm.collectionVariables.get('userId'));",
+                      "    pm.expect(json.name).to.eql(pm.collectionVariables.get('testName'));",
+                      "    pm.expect(json.email).to.eql(pm.collectionVariables.get('testEmail'));",
+                      "    pm.expect(json.onboarding_status).to.eql(false);",
+                      "    pm.expect(json).to.not.have.property('password_hash');",
+                      "    pm.expect(json).to.not.have.property('refresh_token');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{accessToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "06. Refresh - Valid Refresh Token (Contract Expects 200)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.collectionVariables.set('oldRefreshToken', pm.collectionVariables.get('refreshToken'));",
+                      "setTimeout(() => {}, 1100);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "const prevRefresh = pm.collectionVariables.get('oldRefreshToken');",
+                      "if (json && json.access_token) {",
+                      "    pm.collectionVariables.set('accessToken', json.access_token);",
+                      "}",
+                      "if (json && json.refresh_token) {",
+                      "    pm.collectionVariables.set('refreshToken', json.refresh_token);",
+                      "}",
+                      "pm.test('HTTP status code adalah 200 OK sesuai api-contract.md (NestJS default POST = 201 jika belum pakai @HttpCode(200))', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Token baru berhasil digenerate & refresh token dirotasi', function () {",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.eql('Token berhasil diperbarui');",
+                      "    pm.expect(json.access_token).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.refresh_token).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.refresh_token).to.not.eql(prevRefresh);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "07. Profile - With Refreshed Access Token (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Access token baru valid untuk GET /auth/profile', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.user_id).to.eql(pm.collectionVariables.get('userId'));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{accessToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "08. Refresh - Reuse Old Refresh Token (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh token lama yang sudah dirotasi harus ditolak 401', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refresh_token\": \"{{oldRefreshToken}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "02 - Negative, Validation & Security Cases (P0/P1)",
+          "item": [
+            {
+              "name": "09. Register - Empty Body {} (Expect 400, NOT 500)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh meledak 500 Internal Server Error', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "});",
+                      "pm.test('Status code adalah 400 Bad Request sesuai kontrak', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "10. Register - Invalid Email & Missing Password (Expect 400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh meledak 500 Internal Server Error', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "});",
+                      "pm.test('Status code adalah 400 Bad Request', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"User Invalid\",\n  \"email\": \"bukan-email-valid\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "11. Login - Wrong Password (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 401 Unauthorized', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});",
+                      "pm.test('Pesan error sesuai kontrak', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.message).to.eql('Email atau password salah');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"PasswordSalah123!\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "12. Login - Unregistered Email (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 401 Unauthorized', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"tidak.terdaftar@example.com\",\n  \"password\": \"SecurePass123!\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "13. Login - Empty Body {} (Expect 400, NOT 500)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh meledak 500 Internal Server Error', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "});",
+                      "pm.test('Status code adalah 400 Bad Request', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "14. Profile - Missing Authorization Header (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 401 Unauthorized', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});",
+                      "pm.test('Pesan error sesuai kontrak', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.message).to.eql('Sesi telah berakhir, silakan login kembali');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "15. Profile - Invalid Bearer Token (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 401 Unauthorized', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer token.palsu.invalid"
+                  }
+                ],
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "profile"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "16. Refresh - Missing refresh_token {} (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 400 Bad Request', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "17. Refresh - Invalid Refresh Token (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 401 Unauthorized', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"refresh_token\": \"invalid.refresh.token\"\n}"
+                },
+                "url": {
+                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "host": [
+                    "{{backendBaseUrl}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "refresh"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
