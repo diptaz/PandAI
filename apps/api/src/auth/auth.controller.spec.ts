@@ -3,12 +3,19 @@ import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service.js';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 describe('AuthController', () => {
   let controller: AuthController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
+      imports: [
+        ThrottlerModule.forRoot([{
+          ttl: 5 * 60000,
+          limit: 5,
+        }]),
+      ],
       controllers: [AuthController],
       providers: [
         {
