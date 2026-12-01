@@ -62,8 +62,23 @@
               "if (!pm.collectionVariables.get('testName')) {",
               "    pm.collectionVariables.set('testName', 'QA Budi Santoso');",
               "}",
+              "if (!pm.collectionVariables.get('testEmail')) {",
+              "    pm.collectionVariables.set('testEmail', 'qa.pandai.default@example.com');",
+              "}",
               "if (!pm.collectionVariables.get('testPassword')) {",
               "    pm.collectionVariables.set('testPassword', 'SecurePass123!');",
+              "}",
+              "if (!pm.collectionVariables.has('userId')) {",
+              "    pm.collectionVariables.set('userId', '');",
+              "}",
+              "if (!pm.collectionVariables.has('accessToken')) {",
+              "    pm.collectionVariables.set('accessToken', '');",
+              "}",
+              "if (!pm.collectionVariables.has('refreshToken')) {",
+              "    pm.collectionVariables.set('refreshToken', '');",
+              "}",
+              "if (!pm.collectionVariables.has('oldRefreshToken')) {",
+              "    pm.collectionVariables.set('oldRefreshToken', '');",
               "}"
             ]
           }
