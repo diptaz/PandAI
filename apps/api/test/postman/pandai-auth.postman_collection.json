@@ -2,12 +2,12 @@
   "info": {
     "_postman_id": "a7f2b910-8c34-4b92-9f1a-3c8e2d10a036",
     "name": "PandAI Backend Service (Import & Drag 'auth' ke 'backend')",
-    "description": "Koleksi Postman QA untuk modul Autentikasi NestJS (apps/api) berdasarkan .qa-docs/api-contract.md dan route aktual di auth.controller.ts.\n\nCara pakai di Postman Anda:\n1. Klik Import -> pilih file ini.\n2. Opsional: drag folder 'auth' ke dalam 'PandAI ML Service > backend' (lalu hapus collection sementara ini), atau jalankan langsung sebagai collection terpisah.\n3. Folder 'auth' memakai variabel 'backendBaseUrl' (default http://localhost:3000) sehingga tidak bentrok dengan 'baseUrl' ML Service (:8000).",
+    "description": "Koleksi Postman QA untuk modul Autentikasi NestJS (apps/api) berdasarkan .qa-docs/api-contract.md dan route aktual di auth.controller.ts.\n\nCara pakai di Postman Anda:\n1. Klik Import -> pilih file ini.\n2. Opsional: drag folder 'auth' ke dalam 'PandAI ML Service > backend' (lalu hapus collection sementara ini), atau jalankan langsung sebagai collection terpisah.\n3. Folder 'auth' memakai variabel 'base_backend' (default http://localhost:3000) sehingga tidak bentrok dengan 'baseUrl' ML Service (:8000).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
-      "key": "backendBaseUrl",
+      "key": "base_backend",
       "value": "http://localhost:3000",
       "type": "string"
     },
@@ -56,8 +56,8 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "if (!pm.collectionVariables.get('backendBaseUrl')) {",
-              "    pm.collectionVariables.set('backendBaseUrl', 'http://localhost:3000');",
+              "if (!pm.collectionVariables.get('base_backend')) {",
+              "    pm.collectionVariables.set('base_backend', 'http://localhost:3000');",
               "}",
               "if (!pm.collectionVariables.get('testName')) {",
               "    pm.collectionVariables.set('testName', 'QA Budi Santoso');",
@@ -95,9 +95,9 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/",
+                  "raw": "{{base_backend}}/",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     ""
@@ -159,9 +159,9 @@
                   "raw": "{\n  \"name\": \"{{testName}}\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "raw": "{{base_backend}}/auth/register",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -204,9 +204,9 @@
                   "raw": "{\n  \"name\": \"{{testName}}\",\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "raw": "{{base_backend}}/auth/register",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -260,9 +260,9 @@
                   "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "raw": "{{base_backend}}/auth/login",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -306,9 +306,9 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "raw": "{{base_backend}}/auth/profile",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -371,9 +371,9 @@
                   "raw": "{\n  \"refresh_token\": \"{{refreshToken}}\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "raw": "{{base_backend}}/auth/refresh",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -409,9 +409,9 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "raw": "{{base_backend}}/auth/profile",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -449,9 +449,9 @@
                   "raw": "{\n  \"refresh_token\": \"{{oldRefreshToken}}\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "raw": "{{base_backend}}/auth/refresh",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -497,9 +497,9 @@
                   "raw": "{}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "raw": "{{base_backend}}/auth/register",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -540,9 +540,9 @@
                   "raw": "{\n  \"name\": \"User Invalid\",\n  \"email\": \"bukan-email-valid\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/register",
+                  "raw": "{{base_backend}}/auth/register",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -584,9 +584,9 @@
                   "raw": "{\n  \"email\": \"{{testEmail}}\",\n  \"password\": \"PasswordSalah123!\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "raw": "{{base_backend}}/auth/login",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -624,9 +624,9 @@
                   "raw": "{\n  \"email\": \"tidak.terdaftar@example.com\",\n  \"password\": \"SecurePass123!\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "raw": "{{base_backend}}/auth/login",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -667,9 +667,9 @@
                   "raw": "{}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/login",
+                  "raw": "{{base_backend}}/auth/login",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -702,9 +702,9 @@
                 "method": "GET",
                 "header": [],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "raw": "{{base_backend}}/auth/profile",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -738,9 +738,9 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/profile",
+                  "raw": "{{base_backend}}/auth/profile",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -778,9 +778,9 @@
                   "raw": "{}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "raw": "{{base_backend}}/auth/refresh",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
@@ -818,9 +818,9 @@
                   "raw": "{\n  \"refresh_token\": \"invalid.refresh.token\"\n}"
                 },
                 "url": {
-                  "raw": "{{backendBaseUrl}}/auth/refresh",
+                  "raw": "{{base_backend}}/auth/refresh",
                   "host": [
-                    "{{backendBaseUrl}}"
+                    "{{base_backend}}"
                   ],
                   "path": [
                     "auth",
