@@ -9,7 +9,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
   imports: [
     AuthModule,
     ThrottlerModule.forRoot([{
-      ttl: 15 * 60000,
+      ttl: 5 * 60000,
       limit: 5,
     }]),
   ],
