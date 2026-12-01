@@ -1,5 +1,39 @@
 {
   "git.inputValidationLength": 72,
   "git.inputValidationSubjectLength": 50,
-  "git.useCommitInputAsStashMessage": true
+  "git.useCommitInputAsStashMessage": true,
+  "githubPullRequests.remotes": [
+    "origin",
+    "upstream"
+  ],
+  "githubPullRequests.queries": [
+    {
+      "label": "Local Pull Request Branches",
+      "query": "default"
+    },
+    {
+      "label": "Waiting For My Review",
+      "query": "repo:${owner}/${repository} is:open review-requested:${user}"
+    },
+    {
+      "label": "Assigned To Me",
+      "query": "repo:${owner}/${repository} is:open assignee:${user}"
+    },
+    {
+      "label": "Created By Me",
+      "query": "repo:${owner}/${repository} is:open author:${user}"
+    },
+    {
+      "label": "All Open",
+      "query": "repo:${owner}/${repository} is:open"
+    },
+    {
+      "label": "Merged",
+      "query": "repo:${owner}/${repository} is:merged"
+    },
+    {
+      "label": "Closed",
+      "query": "repo:${owner}/${repository} is:closed -is:merged"
+    }
+  ]
 }
