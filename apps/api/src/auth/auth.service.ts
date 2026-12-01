@@ -69,7 +69,7 @@ export class AuthService {
         const payload = { sub: user.id, email: user.email };
 
         // Generate token
-        const access_token = await this.jwtService.signAsync(payload, { expiresIn: '15m' });
+        const access_token = await this.jwtService.signAsync(payload, { expiresIn: '1d' });
         const refresh_token = await this.jwtService.signAsync(payload, { expiresIn: '7d' }); // Refresh token 7 hari
 
         // Simpan refresh token ke database
