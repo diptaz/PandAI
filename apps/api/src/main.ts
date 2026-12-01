@@ -11,7 +11,7 @@ async function bootstrap() {
     new ValidationPipe({
       whitelist: true,
       exceptionFactory: () => {
-        return new BadRequestException('format tidak sesuai');
+        return new BadRequestException('Data yang dikirimkan tidak sesuai dengan format yang diizinkan.');
       },
     }),
   );

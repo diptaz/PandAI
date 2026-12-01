@@ -39,9 +39,9 @@ services:
     container_name: pandai-backend-nestjs
     restart: unless-stopped
     ports:
-      - "5433:5432"
+      - "3000:3000"
     environment:
-      DATABASE_URL: "postgresql://${POSTGRES_USER:-pandai_user}:${POSTGRES_PASSWORD:-pandai_password}@postgres-db:5432/${POSTGRES_DB:-pandai_db}?schema=public"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-pandai_user}:${POSTGRES_PASSWORD:-pandai_password}@postgres-db:3000/${POSTGRES_DB:-pandai_db}?schema=public"
       ML_API_URL: "http://ml-service:8000"
       ML_API_KEY: ${ML_API_KEY:?ML_API_KEY wajib di-set di .env}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib di-set di .env}
