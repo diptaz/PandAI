@@ -1,4 +1,5 @@
-# PandAI
+<div align="center">
+  <img src="https://github.com/user-attachments/assets/49bda70e-67fc-463a-bfd3-4375d992967e" alt="PandAI Logo" width="120" height="120">
 
 Our Member :
 1. 2902726403 - Aldridge Hansel Robin
