@@ -10,8 +10,9 @@ async function bootstrap() {
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
-      exceptionFactory: () => {
-        return new BadRequestException('Data yang dikirimkan tidak sesuai dengan format yang diizinkan.');
+      exceptionFactory: (errors) => {
+        const firstError = Object.values(errors[0].constraints || {})[0];
+        return new BadRequestException(firstError);
       },
     }),
   );

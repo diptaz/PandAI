@@ -20,7 +20,7 @@ export class AuthGuard implements CanActivate {
         }
         try {
             const payload = await this.jwtService.verifyAsync(token, {
-                secret: process.env.JWT_SECRET || 'password_not_given',
+                secret: process.env.JWT_SECRET,
             });
             // Menempelkan payload ke objek request agar bisa diakses di controller
             request['user'] = payload;
