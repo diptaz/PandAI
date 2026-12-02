@@ -1,9 +1,8 @@
 import 'dotenv/config';
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
-import { AuthService } from './auth.service.js';
+import { ACCESS_TOKEN_TTL, AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
-import { PrismaService } from '../prisma/prisma.service.js';
 
 const jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret) {
@@ -15,10 +14,10 @@ if (!jwtSecret) {
     JwtModule.register({
       global: true,
       secret: jwtSecret,
-      signOptions: { expiresIn: '15m' },
+      signOptions: { expiresIn: ACCESS_TOKEN_TTL },
     }),
   ],
-  providers: [AuthService, PrismaService],
-  controllers: [AuthController]
+  providers: [AuthService],
+  controllers: [AuthController],
 })
-export class AuthModule { }
+export class AuthModule {}

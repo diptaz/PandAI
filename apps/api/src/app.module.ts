@@ -1,19 +1,14 @@
 import { Module } from '@nestjs/common';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
-import { PrismaService } from './prisma/prisma.service.js';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { APP_THROTTLER_OPTIONS } from './common/throttler/throttler.config.js';
+import { PrismaModule } from './prisma/prisma.module.js';
 
 @Module({
-  imports: [
-    AuthModule,
-    ThrottlerModule.forRoot([{
-      ttl: 5 * 60000,
-      limit: 5,
-    }]),
-  ],
+  imports: [PrismaModule, AuthModule, ThrottlerModule.forRoot(APP_THROTTLER_OPTIONS)],
   controllers: [AppController],
-  providers: [AppService, PrismaService],
+  providers: [AppService],
 })
-export class AppModule { }
+export class AppModule {}

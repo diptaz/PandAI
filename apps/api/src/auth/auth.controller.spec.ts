@@ -1,21 +1,18 @@
+import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_THROTTLER_OPTIONS } from '../common/throttler/throttler.config.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
-import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service.js';
-import { ThrottlerModule } from '@nestjs/throttler';
 
 describe('AuthController', () => {
   let controller: AuthController;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      imports: [
-        ThrottlerModule.forRoot([{
-          ttl: 5 * 60000,
-          limit: 5,
-        }]),
-      ],
+      imports: [ThrottlerModule.forRoot(APP_THROTTLER_OPTIONS)],
       controllers: [AuthController],
       providers: [
         {
@@ -23,6 +20,8 @@ describe('AuthController', () => {
           useValue: {
             register: vi.fn(),
             login: vi.fn(),
+            refresh: vi.fn(),
+            getProfile: vi.fn(),
           },
         },
         {

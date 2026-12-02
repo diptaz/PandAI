@@ -1,37 +1,44 @@
 import {
-    CanActivate,
-    ExecutionContext,
-    Injectable,
-    UnauthorizedException,
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
+import { JwtTokenPayload } from './auth.service.js';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-    constructor(private jwtService: JwtService) { }
+  constructor(private jwtService: JwtService) {}
 
-    async canActivate(context: ExecutionContext): Promise<boolean> {
-        const request = context.switchToHttp().getRequest();
-        const token = this.extractTokenFromHeader(request);
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<Request & { user?: JwtTokenPayload }>();
+    const token = this.extractTokenFromHeader(request);
 
-        if (!token) {
-            throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
-        }
-        try {
-            const payload = await this.jwtService.verifyAsync(token, {
-                secret: process.env.JWT_SECRET,
-            });
-            // Menempelkan payload ke objek request agar bisa diakses di controller
-            request['user'] = payload;
-        } catch {
-            throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
-        }
-        return true;
+    if (!token) {
+      throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
     }
 
-    private extractTokenFromHeader(request: Request): string | undefined {
-        const [type, token] = request.headers.authorization?.split(' ') ?? [];
-        return type === 'Bearer' ? token : undefined;
+    let payload: Partial<JwtTokenPayload>;
+    try {
+      payload = await this.jwtService.verifyAsync<JwtTokenPayload>(token, {
+        secret: process.env.JWT_SECRET,
+      });
+    } catch {
+      throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
     }
+
+    if (payload.type !== 'access' || !payload.sub) {
+      throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
+    }
+
+    request.user = payload as JwtTokenPayload;
+    return true;
+  }
+
+  private extractTokenFromHeader(request: Request): string | undefined {
+    const [type, token] = request.headers.authorization?.split(' ') ?? [];
+    return type === 'Bearer' ? token : undefined;
+  }
 }

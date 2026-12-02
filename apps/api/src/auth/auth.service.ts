@@ -1,161 +1,218 @@
-import { Injectable, ConflictException, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  ConflictException,
+  UnauthorizedException,
+  BadRequestException,
+} from '@nestjs/common';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
+
+export const ACCESS_TOKEN_TTL = '15m';
+export const REFRESH_TOKEN_TTL = '7d';
+
+export interface JwtTokenPayload {
+  sub: string;
+  email: string;
+  type: 'access' | 'refresh';
+}
+
+function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function tokensMatch(storedHash: string, incomingToken: string): boolean {
+  const incomingHash = hashToken(incomingToken);
+  const storedBuf = Buffer.from(storedHash, 'utf8');
+  const incomingBuf = Buffer.from(incomingHash, 'utf8');
+  if (storedBuf.length !== incomingBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(storedBuf, incomingBuf);
+}
 
 @Injectable()
 export class AuthService {
-    constructor(
-        private prisma: PrismaService,
-        private jwtService: JwtService
-    ) { }
+  constructor(
+    private prisma: PrismaService,
+    private jwtService: JwtService,
+  ) {}
 
-    async register(data: any) {
-        const { name, email, password } = data;
+  async register(data: RegisterDto) {
+    const name = data.name.trim();
+    const email = data.email.trim().toLowerCase();
+    const { password } = data;
 
-        // Cek apakah email sudah terdaftar
-        const existingUser = await this.prisma.user.findUnique({
-            where: { email },
-        });
-
-        if (existingUser) {
-            throw new ConflictException('Email sudah terdaftar');
-        }
-
-        // Hash kata sandi
-        const saltRounds = 10;
-        const password_hash = await bcrypt.hash(password, saltRounds);
-
-        // Simpan ke database
-        const newUser = await this.prisma.user.create({
-            data: {
-                name,
-                email,
-                password_hash,
-            },
-        });
-
-        return {
-            statusCode: 201,
-            message: 'Akun berhasil dibuat',
-            user: {
-                user_id: newUser.id,
-                name: newUser.name,
-                email: newUser.email,
-            },
-        };
+    if (!name) {
+      throw new BadRequestException('Nama tidak boleh kosong');
     }
 
-    async login(data: any) {
-        const { email, password } = data;
+    const existingUser = await this.prisma.user.findUnique({
+      where: { email },
+    });
 
-        // Cari user berdasarkan email
-        const user = await this.prisma.user.findUnique({
-            where: { email },
-        });
-
-        if (!user) {
-            throw new UnauthorizedException('Email atau password salah');
-        }
-
-        // Cek kecocokan password
-        const isPasswordValid = await bcrypt.compare(password, user.password_hash);
-
-        if (!isPasswordValid) {
-            throw new UnauthorizedException('Email atau password salah');
-        }
-
-        // Buat payload untuk JWT
-        const payload = { sub: user.id, email: user.email };
-
-        // Generate token
-        const access_token = await this.jwtService.signAsync(payload, { expiresIn: '1d' });
-        const refresh_token = await this.jwtService.signAsync(payload, { expiresIn: '7d' }); // Refresh token 7 hari
-
-        // Simpan refresh token ke database
-        await this.prisma.user.update({
-            where: { id: user.id },
-            data: { refresh_token },
-        });
-
-        return {
-            statusCode: 200,
-            message: 'Login berhasil',
-            access_token,
-            refresh_token,
-            user: {
-                user_id: user.id,
-                name: user.name,
-                email: user.email
-            }
-        };
+    if (existingUser) {
+      throw new ConflictException('Email sudah terdaftar');
     }
 
-    async refresh(data: any) {
-        const { refresh_token } = data;
+    const saltRounds = 10;
+    const password_hash = await bcrypt.hash(password, saltRounds);
 
-        // Validasi jika refresh token tidak dikirim
-        if (!refresh_token) {
-            throw new BadRequestException('Refresh token wajib dilampirkan.');
-        }
+    const newUser = await this.prisma.user.create({
+      data: {
+        name,
+        email,
+        password_hash,
+      },
+    });
 
-        try {
-            // Verifikasi validitas token
-            const payload = await this.jwtService.verifyAsync(refresh_token);
+    return {
+      statusCode: 201,
+      message: 'Akun berhasil dibuat',
+      user: {
+        user_id: newUser.id,
+        name: newUser.name,
+        email: newUser.email,
+      },
+    };
+  }
 
-            // Cek apakah user ada dan token cocok dengan yang disimpan di database (mencegah token yang sudah dicabut)
-            const user = await this.prisma.user.findUnique({
-                where: { id: payload.sub },
-            });
+  async login(data: LoginDto) {
+    const email = data.email.trim().toLowerCase();
+    const { password } = data;
 
-            if (!user || user.refresh_token !== refresh_token) {
-                throw new UnauthorizedException('Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.');
-            }
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+    });
 
-            // Buat payload baru
-            const newPayload = { sub: user.id, email: user.email };
-
-            // Generate token baru
-            const new_access_token = await this.jwtService.signAsync(newPayload, { expiresIn: '1d' }); // Diubah jadi 1 hari sesuai kontrak
-            const new_refresh_token = await this.jwtService.signAsync(newPayload, { expiresIn: '7d' });
-
-            // Simpan refresh token baru ke database
-            await this.prisma.user.update({
-                where: { id: user.id },
-                data: { refresh_token: new_refresh_token },
-            });
-
-            // Kembalikan response sukses
-            return {
-                statusCode: 200,
-                message: 'Token berhasil diperbarui',
-                access_token: new_access_token,
-                refresh_token: new_refresh_token,
-            };
-        } catch {
-            // Tangkap error jika token expired atau invalid
-            throw new UnauthorizedException('Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.');
-        }
+    if (!user) {
+      throw new UnauthorizedException('Email atau password salah');
     }
 
-    async getProfile(userId: string) {
-        const user = await this.prisma.user.findUnique({
-            where: { id: userId },
-        });
+    const isPasswordValid = await bcrypt.compare(password, user.password_hash);
 
-        if (!user) {
-            throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
-        }
-
-        // Cek status onboarding (true jika sleep_time_start tidak null)
-        const onboarding_status = user.sleep_time_start !== null;
-
-        return {
-            statusCode: 200,
-            user_id: user.id,
-            name: user.name,
-            email: user.email,
-            onboarding_status,
-        };
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Email atau password salah');
     }
+
+    const accessPayload: JwtTokenPayload = {
+      sub: user.id,
+      email: user.email,
+      type: 'access',
+    };
+    const refreshPayload: JwtTokenPayload = {
+      sub: user.id,
+      email: user.email,
+      type: 'refresh',
+    };
+
+    const access_token = await this.jwtService.signAsync(accessPayload, {
+      expiresIn: ACCESS_TOKEN_TTL,
+    });
+    const refresh_token = await this.jwtService.signAsync(refreshPayload, {
+      expiresIn: REFRESH_TOKEN_TTL,
+    });
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { refresh_token: hashToken(refresh_token) },
+    });
+
+    return {
+      statusCode: 200,
+      message: 'Login berhasil',
+      access_token,
+      refresh_token,
+      user: {
+        user_id: user.id,
+        name: user.name,
+        email: user.email,
+      },
+    };
+  }
+
+  async refresh(data: RefreshDto) {
+    const { refresh_token } = data;
+
+    if (!refresh_token) {
+      throw new BadRequestException('Refresh token wajib dilampirkan.');
+    }
+
+    let payload: Partial<JwtTokenPayload>;
+    try {
+      payload = await this.jwtService.verifyAsync<JwtTokenPayload>(refresh_token);
+    } catch {
+      throw new UnauthorizedException(
+        'Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.',
+      );
+    }
+
+    if (payload.type !== 'refresh' || !payload.sub) {
+      throw new UnauthorizedException(
+        'Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+    });
+
+    if (!user || !user.refresh_token || !tokensMatch(user.refresh_token, refresh_token)) {
+      throw new UnauthorizedException(
+        'Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.',
+      );
+    }
+
+    const newAccessPayload: JwtTokenPayload = {
+      sub: user.id,
+      email: user.email,
+      type: 'access',
+    };
+    const newRefreshPayload: JwtTokenPayload = {
+      sub: user.id,
+      email: user.email,
+      type: 'refresh',
+    };
+
+    const new_access_token = await this.jwtService.signAsync(newAccessPayload, {
+      expiresIn: ACCESS_TOKEN_TTL,
+    });
+    const new_refresh_token = await this.jwtService.signAsync(newRefreshPayload, {
+      expiresIn: REFRESH_TOKEN_TTL,
+    });
+
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { refresh_token: hashToken(new_refresh_token) },
+    });
+
+    return {
+      statusCode: 200,
+      message: 'Token berhasil diperbarui',
+      access_token: new_access_token,
+      refresh_token: new_refresh_token,
+    };
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Sesi telah berakhir, silakan login kembali');
+    }
+
+    const onboarding_status = user.sleep_time_start !== null;
+
+    return {
+      statusCode: 200,
+      user_id: user.id,
+      name: user.name,
+      email: user.email,
+      onboarding_status,
+    };
+  }
 }
