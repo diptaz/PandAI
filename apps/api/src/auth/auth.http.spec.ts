@@ -5,10 +5,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppValidationPipe } from '../common/pipes/app-validation.pipe.js';
-import {
-  APP_THROTTLER_OPTIONS,
-  THROTTLE_MESSAGES,
-} from '../common/throttler/throttler.config.js';
+import { APP_THROTTLER_OPTIONS, THROTTLE_MESSAGES } from '../common/throttler/throttler.config.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { ACCESS_TOKEN_TTL, AuthService } from './auth.service.js';
