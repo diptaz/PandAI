@@ -9,11 +9,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-pandai_db}
       PGDATA: /var/lib/postgresql/data/pgdata
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pandai_user} -d ${POSTGRES_DB:-pandai_db}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pandai_user} -d ${POSTGRES_DB:-pandai_db}" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -27,8 +27,10 @@ services:
     ports:
       - "8000:8000"
     environment:
-      MODEL_PATH: "./models/pandai_model.pkl"
+      MODEL_DIR: "./models"
+      # MODEL_VERSION: "v1"   # opsional: paksa versi tertentu (default = "aktif" di registry.json)
       MAX_LATENCY_MS: "100"
+      ML_API_KEY: ${ML_API_KEY:?ML_API_KEY wajib di-set di .env}
 
   backend:
     build:
@@ -40,7 +42,9 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: "postgresql://${POSTGRES_USER:-pandai_user}:${POSTGRES_PASSWORD:-pandai_password}@postgres-db:5432/${POSTGRES_DB:-pandai_db}?schema=public"
-      ML_SERVICE_URL: "http://ml-service:8000"
+      ML_API_URL: "http://ml-service:8000"
+      ML_API_KEY: ${ML_API_KEY:?ML_API_KEY wajib di-set di .env}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET wajib di-set di .env}
       PORT: "3000"
     depends_on:
       postgres-db:
