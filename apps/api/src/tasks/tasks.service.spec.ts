@@ -1,0 +1,292 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Test, TestingModule } from '@nestjs/testing';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '../generated/prisma/client.js';
+import { MlClientService } from '../ml/ml-client.service.js';
+import { MlTaskType } from '../ml/ml.types.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { TasksService } from './tasks.service.js';
+
+describe('TasksService', () => {
+    let service: TasksService;
+
+    const mockPrisma = {
+        course: {
+            findUnique: vi.fn(),
+        },
+        task: {
+            create: vi.fn(),
+            findUnique: vi.fn(),
+            update: vi.fn(),
+            delete: vi.fn(),
+        },
+    };
+
+    const mockMlClient = {
+        predictDuration: vi.fn(),
+    };
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+
+        const module: TestingModule = await Test.createTestingModule({
+            providers: [
+                TasksService,
+                { provide: PrismaService, useValue: mockPrisma },
+                { provide: MlClientService, useValue: mockMlClient },
+            ],
+        }).compile();
+
+        service = module.get<TasksService>(TasksService);
+    });
+
+    describe('create', () => {
+        const validDto = {
+            title: 'Laporan DB',
+            course_id: 'course-uuid-1',
+            type: 'Laporan' as MlTaskType,
+            deadline: '2026-11-13T23:59:00Z',
+            size: 10,
+        };
+
+        it('harus menormalisasi type ke lowercase, memanggil ML, dan mengembalikan 201 Created', async () => {
+            const predictedAt = new Date('2026-11-10T08:00:00Z');
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                name: 'Database',
+                confidence_level: 2,
+            });
+            mockMlClient.predictDuration.mockResolvedValue({
+                predictedInput: {
+                    user_id: 'user-uuid-1',
+                    task_type: 'laporan',
+                    size: 10,
+                    course_mastery: 2,
+                },
+                estimatedHours: 4.4,
+                predictedMinHours: 3.5,
+                predictedMaxHours: 5.5,
+                influencingFactors: ['Pemahaman mata kuliah rendah'],
+                modelVersion: 'baseline-v0.1',
+                predictedAt,
+            });
+            mockPrisma.task.create.mockResolvedValue({ id: 'task-uuid-1' });
+
+            const result = await service.create('user-uuid-1', validDto);
+
+            expect(mockMlClient.predictDuration).toHaveBeenCalledWith({
+                userId: 'user-uuid-1',
+                taskType: 'laporan',
+                size: 10,
+                courseMastery: 2,
+            });
+            expect(mockPrisma.task.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({
+                    task_type: 'laporan',
+                    estimated_duration_hours: 4.4,
+                    predicted_min_hours: 3.5,
+                    predicted_max_hours: 5.5,
+                    model_version: 'baseline-v0.1',
+                    predicted_at: predictedAt,
+                }),
+            });
+            expect(result).toEqual({
+                statusCode: 201,
+                message: 'Tugas berhasil disimpan',
+                task_id: 'task-uuid-1',
+            });
+        });
+
+        it('harus menolak type di luar 5 kategori valid dengan BadRequestException (400)', async () => {
+            await expect(
+                service.create('user-uuid-1', {
+                    ...validDto,
+                    type: 'lainnya' as MlTaskType,
+                }),
+            ).rejects.toThrow(BadRequestException);
+
+            expect(mockMlClient.predictDuration).not.toHaveBeenCalled();
+        });
+
+        it('harus tetap menyimpan tugas dengan kolom prediksi null jika ML gagal', async () => {
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                name: 'Database',
+                confidence_level: 3,
+            });
+            mockMlClient.predictDuration.mockResolvedValue(null);
+            mockPrisma.task.create.mockResolvedValue({ id: 'task-uuid-2' });
+
+            const result = await service.create('user-uuid-1', validDto);
+
+            expect(mockPrisma.task.create).toHaveBeenCalledWith({
+                data: expect.objectContaining({
+                    estimated_duration_hours: null,
+                    predicted_input: Prisma.DbNull,
+                    predicted_min_hours: null,
+                    predicted_max_hours: null,
+                    influencing_factors: Prisma.DbNull,
+                    model_version: null,
+                    predicted_at: null,
+                }),
+            });
+            expect(result.statusCode).toBe(201);
+            expect(result.task_id).toBe('task-uuid-2');
+        });
+
+        it('harus melempar NotFoundException (404) jika course tidak ditemukan', async () => {
+            mockPrisma.course.findUnique.mockResolvedValue(null);
+
+            await expect(service.create('user-uuid-1', validDto)).rejects.toThrow(
+                new NotFoundException('Course tidak ditemukan.'),
+            );
+        });
+
+        it('harus melempar ForbiddenException (403) jika course milik user lain', async () => {
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'other-user',
+                confidence_level: 3,
+            });
+
+            await expect(service.create('user-uuid-1', validDto)).rejects.toThrow(
+                new ForbiddenException(
+                    'Anda tidak memiliki izin untuk menyimpan tugas pada mata kuliah ini.',
+                ),
+            );
+        });
+    });
+
+    describe('findOne', () => {
+        it('harus mengembalikan detail tugas sesuai kontrak GET /tasks/{task_id}', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                id: 'task-uuid-1',
+                user_id: 'user-uuid-1',
+                course_id: 'course-uuid-1',
+                title: 'Laporan DB',
+                task_type: 'laporan',
+                task_size: 10,
+                deadline: new Date('2026-11-13T23:59:00.000Z'),
+                estimated_duration_hours: 4.4,
+                predicted_min_hours: 3.5,
+                predicted_max_hours: 5.5,
+                influencing_factors: ['Faktor A'],
+                model_version: 'baseline-v0.1',
+                predicted_at: new Date('2026-11-10T08:00:00.000Z'),
+                completion_status: 'Belum',
+                course: { name: 'Database' },
+            });
+
+            const result = await service.findOne('user-uuid-1', 'task-uuid-1');
+
+            expect(result).toEqual({
+                statusCode: 200,
+                task: {
+                    task_id: 'task-uuid-1',
+                    title: 'Laporan DB',
+                    course_id: 'course-uuid-1',
+                    course_name: 'Database',
+                    type: 'laporan',
+                    size: 10,
+                    deadline: '2026-11-13T23:59:00.000Z',
+                    estimated_duration_hours: 4.4,
+                    duration_range_hours: { min: 3.5, max: 5.5 },
+                    influencing_factors: ['Faktor A'],
+                    model_version: 'baseline-v0.1',
+                    predicted_at: '2026-11-10T08:00:00.000Z',
+                    completion_status: 'Belum',
+                },
+            });
+        });
+    });
+
+    describe('update', () => {
+        const existingTask = {
+            id: 'task-uuid-1',
+            user_id: 'user-uuid-1',
+            course_id: 'course-uuid-1',
+            title: 'Laporan DB',
+            task_type: 'laporan',
+            task_size: 10,
+            deadline: new Date('2026-11-13T23:59:00Z'),
+            estimated_duration_hours: 4.4,
+        };
+
+        it('harus memanggil ulang ML jika size atau type berubah', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue(existingTask);
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                confidence_level: 2,
+            });
+            mockMlClient.predictDuration.mockResolvedValue({
+                predictedInput: {
+                    user_id: 'user-uuid-1',
+                    task_type: 'presentasi',
+                    size: 15,
+                    course_mastery: 2,
+                },
+                estimatedHours: 6.0,
+                predictedMinHours: 5.0,
+                predictedMaxHours: 7.0,
+                influencingFactors: ['Ukuran tugas meningkat'],
+                modelVersion: 'baseline-v0.1',
+                predictedAt: new Date('2026-11-11T08:00:00Z'),
+            });
+            mockPrisma.task.update.mockResolvedValue({});
+
+            const result = await service.update('user-uuid-1', 'task-uuid-1', {
+                title: 'Presentasi DB',
+                course_id: 'course-uuid-1',
+                type: 'presentasi',
+                deadline: '2026-11-15T23:59:00Z',
+                size: 15,
+            });
+
+            expect(mockMlClient.predictDuration).toHaveBeenCalledTimes(1);
+            expect(result).toEqual({
+                statusCode: 200,
+                message: 'Data tugas berhasil diperbarui',
+            });
+        });
+
+        it('tidak perlu memanggil ML lagi jika hanya judul/deadline yang berubah', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue(existingTask);
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                confidence_level: 2,
+            });
+            mockPrisma.task.update.mockResolvedValue({});
+
+            await service.update('user-uuid-1', 'task-uuid-1', {
+                title: 'Laporan DB Fix Typo',
+                course_id: 'course-uuid-1',
+                type: 'laporan',
+                deadline: '2026-11-16T23:59:00Z',
+                size: 10,
+            });
+
+            expect(mockMlClient.predictDuration).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('remove', () => {
+        it('harus menghapus tugas jika milik user yang login', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                id: 'task-uuid-1',
+                user_id: 'user-uuid-1',
+            });
+            mockPrisma.task.delete.mockResolvedValue({});
+
+            const result = await service.remove('user-uuid-1', 'task-uuid-1');
+
+            expect(result).toEqual({
+                statusCode: 200,
+                message: 'Tugas berhasil dihapus beserta jadwal yang terkait dengannya',
+            });
+        });
+    });
+});

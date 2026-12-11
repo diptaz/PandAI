@@ -1,0 +1,101 @@
+import { HttpService } from '@nestjs/axios';
+import { Test, TestingModule } from '@nestjs/testing';
+import { of, throwError } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clampCourseMastery, MlClientService } from './ml-client.service.js';
+
+describe('MlClientService', () => {
+    let service: MlClientService;
+
+    const mockHttpService = {
+        post: vi.fn(),
+        get: vi.fn(),
+    };
+
+    beforeEach(async () => {
+        vi.clearAllMocks();
+        process.env.ML_API_URL = 'http://ml-service:8000';
+        process.env.ML_API_KEY = 'secret-ml-key';
+
+        const module: TestingModule = await Test.createTestingModule({
+            providers: [MlClientService, { provide: HttpService, useValue: mockHttpService }],
+        }).compile();
+
+        service = module.get<MlClientService>(MlClientService);
+    });
+
+    it('harus membatasi course_mastery pada rentang 1 sampai 5', () => {
+        expect(clampCourseMastery(0)).toBe(1);
+        expect(clampCourseMastery(3)).toBe(3);
+        expect(clampCourseMastery(9)).toBe(5);
+    });
+
+    describe('predictDuration', () => {
+        it('harus memanggil /ml/predict-duration dengan X-API-Key dan meng-cache model_version', async () => {
+            mockHttpService.post.mockReturnValue(
+                of({
+                    data: {
+                        statusCode: 200,
+                        estimated_hours: 4.4,
+                        duration_range_hours: { min: 3.5, max: 5.5 },
+                        influencing_factors: ['Course mastery rendah'],
+                    },
+                }),
+            );
+            mockHttpService.get.mockReturnValue(
+                of({
+                    data: {
+                        statusCode: 200,
+                        status: 'ok',
+                        model_loaded: true,
+                        model_version: 'baseline-v0.1',
+                    },
+                }),
+            );
+
+            const first = await service.predictDuration({
+                userId: 'user-uuid-1',
+                taskType: 'laporan',
+                size: 10,
+                courseMastery: 2,
+            });
+
+            const second = await service.predictDuration({
+                userId: 'user-uuid-1',
+                taskType: 'soal_latihan',
+                size: 5,
+                courseMastery: 4,
+            });
+
+            expect(mockHttpService.post).toHaveBeenNthCalledWith(
+                1,
+                'http://ml-service:8000/ml/predict-duration',
+                {
+                    user_id: 'user-uuid-1',
+                    task_type: 'laporan',
+                    size: 10,
+                    course_mastery: 2,
+                },
+                expect.objectContaining({
+                    headers: { 'X-API-Key': 'secret-ml-key' },
+                }),
+            );
+            expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+            expect(first?.modelVersion).toBe('baseline-v0.1');
+            expect(second?.modelVersion).toBe('baseline-v0.1');
+        });
+
+        it('harus mengembalikan null tanpa throw jika layanan ML gagal atau timeout', async () => {
+            mockHttpService.post.mockReturnValue(throwError(() => new Error('ECONNREFUSED')));
+
+            const result = await service.predictDuration({
+                userId: 'user-uuid-1',
+                taskType: 'coding',
+                size: 10,
+                courseMastery: 2,
+            });
+
+            expect(result).toBeNull();
+        });
+    });
+});
