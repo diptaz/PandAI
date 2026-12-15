@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { MlClientService } from '../ml/ml-client.service.js';
@@ -21,8 +22,10 @@ export class TasksService {
         const taskType = this.normalizeAndValidateTaskType(dto.type);
         const course = await this.validateCourseOwnership(userId, dto.course_id);
         const deadlineDate = this.parseDeadline(dto.deadline);
+        const taskId = randomUUID();
 
         const prediction = await this.mlClient.predictDuration({
+            taskId,
             userId,
             taskType,
             size: dto.size,
@@ -31,6 +34,7 @@ export class TasksService {
 
         const task = await this.prisma.task.create({
             data: {
+                id: taskId,
                 user_id: userId,
                 course_id: course.id,
                 title,
@@ -158,6 +162,7 @@ export class TasksService {
         const predictionFields = predictionInputsChanged
             ? this.toPredictionPersistenceFields(
                 await this.mlClient.predictDuration({
+                    taskId: existingTask.id,
                     userId,
                     taskType,
                     size: dto.size,

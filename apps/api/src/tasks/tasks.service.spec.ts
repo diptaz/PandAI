@@ -60,10 +60,13 @@ describe('TasksService', () => {
             });
             mockMlClient.predictDuration.mockResolvedValue({
                 predictedInput: {
+                    task_id: 'task-uuid-1',
                     user_id: 'user-uuid-1',
-                    task_type: 'laporan',
-                    size: 10,
-                    course_mastery: 2,
+                    features: {
+                        type: 'laporan',
+                        size: 10,
+                        course_mastery: 2,
+                    },
                 },
                 estimatedHours: 4.4,
                 predictedMinHours: 3.5,
@@ -77,6 +80,7 @@ describe('TasksService', () => {
             const result = await service.create('user-uuid-1', validDto);
 
             expect(mockMlClient.predictDuration).toHaveBeenCalledWith({
+                taskId: expect.any(String),
                 userId: 'user-uuid-1',
                 taskType: 'laporan',
                 size: 10,
@@ -84,6 +88,7 @@ describe('TasksService', () => {
             });
             expect(mockPrisma.task.create).toHaveBeenCalledWith({
                 data: expect.objectContaining({
+                    id: expect.any(String),
                     task_type: 'laporan',
                     estimated_duration_hours: 4.4,
                     predicted_min_hours: 3.5,
@@ -124,6 +129,7 @@ describe('TasksService', () => {
 
             expect(mockPrisma.task.create).toHaveBeenCalledWith({
                 data: expect.objectContaining({
+                    id: expect.any(String),
                     estimated_duration_hours: null,
                     predicted_input: Prisma.DbNull,
                     predicted_min_hours: null,
@@ -264,10 +270,13 @@ describe('TasksService', () => {
             });
             mockMlClient.predictDuration.mockResolvedValue({
                 predictedInput: {
+                    task_id: 'task-uuid-1',
                     user_id: 'user-uuid-1',
-                    task_type: 'presentasi',
-                    size: 15,
-                    course_mastery: 2,
+                    features: {
+                        type: 'presentasi',
+                        size: 15,
+                        course_mastery: 2,
+                    },
                 },
                 estimatedHours: 6.0,
                 predictedMinHours: 5.0,
@@ -287,6 +296,13 @@ describe('TasksService', () => {
             });
 
             expect(mockMlClient.predictDuration).toHaveBeenCalledTimes(1);
+            expect(mockMlClient.predictDuration).toHaveBeenCalledWith({
+                taskId: 'task-uuid-1',
+                userId: 'user-uuid-1',
+                taskType: 'presentasi',
+                size: 15,
+                courseMastery: 2,
+            });
             expect(result).toEqual({
                 statusCode: 200,
                 message: 'Data tugas berhasil diperbarui',

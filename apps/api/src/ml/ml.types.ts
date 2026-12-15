@@ -8,25 +8,29 @@ export const VALID_TASK_TYPES = [
 
 export type MlTaskType = (typeof VALID_TASK_TYPES)[number];
 
-export type MlPredictRequest = {
-    user_id: string;
-    task_type: MlTaskType;
+export type MlPredictFeatures = {
+    type: MlTaskType;
     size: number;
     course_mastery: number;
 };
 
-export interface MlDurationRange {
+export type MlPredictRequest = {
+    task_id: string;
+    user_id: string;
+    features: MlPredictFeatures;
+};
+
+export type MlDurationRange = {
     min: number;
     max: number;
-}
+};
 
-export interface MlPredictResponse {
-    statusCode?: number;
-    estimated_hours: number;
+export type MlPredictResponse = {
+    estimated_duration_hours: number;
     duration_range_hours: MlDurationRange;
-    influencing_factors: string[];
+    factors?: string[];
     model_version?: string | null;
-}
+};
 
 export interface MlHealthResponse {
     statusCode?: number;

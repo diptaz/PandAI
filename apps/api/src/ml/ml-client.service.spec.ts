@@ -35,10 +35,9 @@ describe('MlClientService', () => {
             mockHttpService.post.mockReturnValue(
                 of({
                     data: {
-                        statusCode: 200,
-                        estimated_hours: 4.4,
+                        estimated_duration_hours: 4.4,
                         duration_range_hours: { min: 3.5, max: 5.5 },
-                        influencing_factors: ['Course mastery rendah'],
+                        factors: ['Course mastery rendah'],
                     },
                 }),
             );
@@ -54,6 +53,7 @@ describe('MlClientService', () => {
             );
 
             const first = await service.predictDuration({
+                taskId: 'task-uuid-1',
                 userId: 'user-uuid-1',
                 taskType: 'laporan',
                 size: 10,
@@ -61,6 +61,7 @@ describe('MlClientService', () => {
             });
 
             const second = await service.predictDuration({
+                taskId: 'task-uuid-2',
                 userId: 'user-uuid-1',
                 taskType: 'soal_latihan',
                 size: 5,
@@ -71,16 +72,21 @@ describe('MlClientService', () => {
                 1,
                 'http://ml-service:8000/ml/predict-duration',
                 {
+                    task_id: 'task-uuid-1',
                     user_id: 'user-uuid-1',
-                    task_type: 'laporan',
-                    size: 10,
-                    course_mastery: 2,
+                    features: {
+                        type: 'laporan',
+                        size: 10,
+                        course_mastery: 2,
+                    },
                 },
                 expect.objectContaining({
                     headers: { 'X-API-Key': 'secret-ml-key' },
                 }),
             );
             expect(mockHttpService.get).toHaveBeenCalledTimes(1);
+            expect(first?.estimatedHours).toBe(4.4);
+            expect(first?.influencingFactors).toEqual(['Course mastery rendah']);
             expect(first?.modelVersion).toBe('baseline-v0.1');
             expect(second?.modelVersion).toBe('baseline-v0.1');
         });
@@ -89,6 +95,7 @@ describe('MlClientService', () => {
             mockHttpService.post.mockReturnValue(throwError(() => new Error('ECONNREFUSED')));
 
             const result = await service.predictDuration({
+                taskId: 'task-uuid-3',
                 userId: 'user-uuid-1',
                 taskType: 'coding',
                 size: 10,

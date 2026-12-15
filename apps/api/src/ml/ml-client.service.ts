@@ -35,6 +35,7 @@ export class MlClientService {
     }
 
     async predictDuration(params: {
+        taskId: string;
         userId: string;
         taskType: MlTaskType;
         size: number;
@@ -49,10 +50,13 @@ export class MlClientService {
         }
 
         const payload: MlPredictRequest = {
+            task_id: params.taskId,
             user_id: params.userId,
-            task_type: params.taskType,
-            size: params.size,
-            course_mastery: clampCourseMastery(params.courseMastery),
+            features: {
+                type: params.taskType,
+                size: params.size,
+                course_mastery: clampCourseMastery(params.courseMastery),
+            },
         };
 
         try {
@@ -67,7 +71,7 @@ export class MlClientService {
 
             const data = response.data;
             if (
-                typeof data.estimated_hours !== 'number' ||
+                typeof data.estimated_duration_hours !== 'number' ||
                 typeof data.duration_range_hours?.min !== 'number' ||
                 typeof data.duration_range_hours?.max !== 'number'
             ) {
@@ -80,10 +84,10 @@ export class MlClientService {
 
             return {
                 predictedInput: payload,
-                estimatedHours: data.estimated_hours,
+                estimatedHours: data.estimated_duration_hours,
                 predictedMinHours: data.duration_range_hours.min,
                 predictedMaxHours: data.duration_range_hours.max,
-                influencingFactors: Array.isArray(data.influencing_factors) ? data.influencing_factors : [],
+                influencingFactors: Array.isArray(data.factors) ? data.factors : [],
                 modelVersion,
                 predictedAt: new Date(),
             };
