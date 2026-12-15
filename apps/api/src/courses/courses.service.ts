@@ -1,4 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client.js';
+import { MlClientService } from '../ml/ml-client.service.js';
+import { MlTaskType, TaskPredictionResult, VALID_TASK_TYPES } from '../ml/ml.types.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCourseDto, UpdateCourseDto } from './dto/course.dto.js';
 
@@ -6,7 +9,10 @@ export const MAX_COURSES_PER_USER = 20;
 
 @Injectable()
 export class CoursesService {
-    constructor(private readonly prisma: PrismaService) { }
+    constructor(
+        private readonly prisma: PrismaService,
+        private readonly mlClient: MlClientService,
+    ) { }
 
     async create(userId: string, dto: CreateCourseDto) {
         const name = dto.name.trim();
@@ -135,6 +141,13 @@ export class CoursesService {
             },
         });
 
+        if (
+            existing.confidence_level !== undefined &&
+            existing.confidence_level !== dto.confidence_level
+        ) {
+            await this.recalculateTasksPrediction(userId, courseId, dto.confidence_level);
+        }
+
         return {
             statusCode: 200,
             message: 'Mata kuliah berhasil diperbarui',
@@ -165,6 +178,79 @@ export class CoursesService {
         return {
             statusCode: 200,
             message: 'Mata kuliah berhasil dihapus',
+        };
+    }
+
+    private async recalculateTasksPrediction(
+        userId: string,
+        courseId: string,
+        newConfidenceLevel: number,
+    ): Promise<void> {
+        const tasks = await this.prisma.task.findMany({
+            where: {
+                course_id: courseId,
+                user_id: userId,
+                completion_status: { not: 'Selesai' },
+            },
+            select: {
+                id: true,
+                task_type: true,
+                task_size: true,
+            },
+        });
+
+        if (tasks.length === 0) {
+            return;
+        }
+
+        await Promise.all(
+            tasks.map(async (task) => {
+                if (!task.task_type || task.task_size == null) {
+                    return;
+                }
+
+                const normalizedType = task.task_type.trim().toLowerCase();
+                if (!(VALID_TASK_TYPES as readonly string[]).includes(normalizedType)) {
+                    return;
+                }
+
+                const prediction = await this.mlClient.predictDuration({
+                    taskId: task.id,
+                    userId,
+                    taskType: normalizedType as MlTaskType,
+                    size: task.task_size,
+                    courseMastery: newConfidenceLevel,
+                });
+
+                await this.prisma.task.update({
+                    where: { id: task.id },
+                    data: this.toPredictionPersistenceFields(prediction),
+                });
+            }),
+        );
+    }
+
+    private toPredictionPersistenceFields(prediction: TaskPredictionResult | null) {
+        if (!prediction) {
+            return {
+                estimated_duration_hours: null,
+                predicted_input: Prisma.DbNull,
+                predicted_min_hours: null,
+                predicted_max_hours: null,
+                influencing_factors: Prisma.DbNull,
+                model_version: null,
+                predicted_at: null,
+            };
+        }
+
+        return {
+            estimated_duration_hours: prediction.estimatedHours,
+            predicted_input: prediction.predictedInput as Prisma.InputJsonValue,
+            predicted_min_hours: prediction.predictedMinHours,
+            predicted_max_hours: prediction.predictedMaxHours,
+            influencing_factors: prediction.influencingFactors as Prisma.InputJsonValue,
+            model_version: prediction.modelVersion,
+            predicted_at: prediction.predictedAt,
         };
     }
 }
