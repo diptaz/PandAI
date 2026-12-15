@@ -48,6 +48,37 @@ export class TasksService {
         };
     }
 
+    async findAll(userId: string) {
+        const tasks = await this.prisma.task.findMany({
+            where: { user_id: userId },
+            orderBy: { deadline: 'asc' },
+            include: {
+                course: {
+                    select: {
+                        id: true,
+                        name: true,
+                        confidence_level: true,
+                    },
+                },
+            },
+        });
+
+        return {
+            statusCode: 200,
+            message: 'Data tugas berhasil diambil',
+            tasks: tasks.map((task) => ({
+                task_id: task.id,
+                title: task.title,
+                course_id: task.course_id,
+                course_name: task.course?.name ?? null,
+                type: task.task_type,
+                deadline: task.deadline.toISOString(),
+                estimated_duration_hours: task.estimated_duration_hours,
+                completion_status: task.completion_status,
+            })),
+        };
+    }
+
     async findOne(userId: string, taskId: string) {
         const task = await this.prisma.task.findUnique({
             where: { id: taskId },

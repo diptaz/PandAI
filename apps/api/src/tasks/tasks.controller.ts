@@ -22,6 +22,11 @@ export class TasksController {
         return this.tasksService.create(req.user.sub, dto);
     }
 
+    @Get('list')
+    async findAll(@Request() req: { user: JwtTokenPayload }) {
+        return this.tasksService.findAll(req.user.sub);
+    }
+
     @Get(':task_id')
     async findOne(
         @Request() req: { user: JwtTokenPayload },

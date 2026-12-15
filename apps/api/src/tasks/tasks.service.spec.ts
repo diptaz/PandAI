@@ -19,6 +19,7 @@ describe('TasksService', () => {
             findUnique: vi.fn(),
             update: vi.fn(),
             delete: vi.fn(),
+            findMany: vi.fn(),
         },
     };
 
@@ -156,6 +157,46 @@ describe('TasksService', () => {
                     'Anda tidak memiliki izin untuk menyimpan tugas pada mata kuliah ini.',
                 ),
             );
+        });
+    });
+
+    describe('findAll', () => {
+        it('harus mengembalikan daftar seluruh tugas milik user terurut berdasarkan deadline', async () => {
+            mockPrisma.task.findMany.mockResolvedValue([
+                {
+                    id: 'task-uuid-1',
+                    title: 'Laporan DB',
+                    course_id: 'course-uuid-1',
+                    task_type: 'laporan',
+                    deadline: new Date('2026-12-25T23:59:00.000Z'),
+                    estimated_duration_hours: 4.4,
+                    completion_status: 'Belum',
+                    course: {
+                        id: 'course-uuid-1',
+                        name: 'Database',
+                        confidence_level: 2,
+                    },
+                },
+            ]);
+
+            const result = await service.findAll('user-uuid-1');
+
+            expect(result).toEqual({
+                statusCode: 200,
+                message: 'Data tugas berhasil diambil',
+                tasks: [
+                    {
+                        task_id: 'task-uuid-1',
+                        title: 'Laporan DB',
+                        course_id: 'course-uuid-1',
+                        course_name: 'Database',
+                        type: 'laporan',
+                        deadline: '2026-12-25T23:59:00.000Z',
+                        estimated_duration_hours: 4.4,
+                        completion_status: 'Belum',
+                    },
+                ],
+            });
         });
     });
 

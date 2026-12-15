@@ -20,6 +20,7 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
 
     const mockTasksService = {
         create: vi.fn(),
+        findAll: vi.fn(),
         findOne: vi.fn(),
         update: vi.fn(),
         remove: vi.fn(),
@@ -204,6 +205,34 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 message: 'Tugas berhasil disimpan',
                 task_id: VALID_TASK_ID,
             });
+        });
+
+        it('harus memetakan GET /tasks/list ke findAll (bukan tertangkap sebagai :task_id)', async () => {
+            mockTasksService.findAll.mockResolvedValue({
+                statusCode: 200,
+                message: 'Data tugas berhasil diambil',
+                tasks: [
+                    {
+                        task_id: VALID_TASK_ID,
+                        title: 'Laporan DB',
+                        course_id: VALID_COURSE_ID,
+                        course_name: 'Database',
+                        type: 'laporan',
+                        deadline: '2026-12-25T23:59:00.000Z',
+                        estimated_duration_hours: 4.4,
+                        completion_status: 'Belum',
+                    },
+                ],
+            });
+
+            const res = await request(app.getHttpServer())
+                .get('/tasks/list')
+                .set('Authorization', `Bearer ${validAccessToken}`)
+                .expect(200);
+
+            expect(mockTasksService.findAll).toHaveBeenCalledWith(USER_ID);
+            expect(mockTasksService.findOne).not.toHaveBeenCalled();
+            expect(res.body.tasks).toHaveLength(1);
         });
 
         it('harus mengembalikan HTTP 200 beserta estimasi durasi pada GET /tasks/:task_id', async () => {
