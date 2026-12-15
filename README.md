@@ -42,13 +42,16 @@ Under the hood, the platform pairs a **NestJS** backend for constraint-based cal
 
 ```text
 PandAI/
-├── apps/
-│   ├── mobile/  
-│   └── api/       
-├── ml-service/        
 ├── .github/
-│   └── workflows/       
-└── docker-compose.yml     
+│   └── workflows/        # CI/CD pipelines (GitHub Actions)
+├── apps/
+│   ├── api/              # NestJS backend & Prisma ORM
+│   └── mobile/           # Expo (React Native) mobile client
+├── datasheet/            # Training dataset
+├── machine-learning/     # Model training notebook & tuning artifacts
+├── ml-service/           # FastAPI ML inference service
+├── .env.example
+└── docker-compose.yml
 ```
 
 ---
@@ -64,19 +67,33 @@ This repository is structured as a lightweight monorepo containerized with Docke
 
 ### Local Setup
 
-1. **Spin up the Backend, ML Service, and Database**
+1. **Configure Environment Variables**
+   Copy `.env.example` to `.env` in the project root and set `JWT_SECRET` and `ML_API_KEY` (do **not** commit `.env`):
+   ```bash
+   cp .env.example .env
+   ```
+   *(If port `5432` is already used by a local PostgreSQL instance, uncomment and change `POSTGRES_PORT` in `.env`, e.g. `POSTGRES_PORT=5433`.)*
+
+2. **Spin up the Backend, ML Service, and Database**
    From the project root directory, build and start all containerized services:
    ```bash
    docker compose up -d --build
    ```
 
+3. **Push the Database Schema (First Run / After Schema Changes)**
+   Sync the Prisma schema to the PostgreSQL container:
+   ```bash
+   docker compose exec backend npx prisma db push
+   ```
+
    | Service | Local Endpoint | Description |
    | :--- | :--- | :--- |
    | **NestJS API** | `http://localhost:3000` | Core backend & schedule constraint solver |
+   | **Swagger Docs** | `http://localhost:3000/docs` | Interactive OpenAPI documentation |
    | **FastAPI ML** | `http://localhost:8000` | Task duration prediction & calibration service |
-   | **PostgreSQL** | `localhost:5432` | Primary relational database |
+   | **PostgreSQL** | `localhost:5432` *(or `POSTGRES_PORT`)* | Primary relational database |
 
-2. **Start the Mobile Client (Expo)**
+4. **Start the Mobile Client (Expo)**
    Open a separate terminal, navigate to the mobile workspace, install dependencies, and start the bundler:
    ```bash
    cd apps/mobile
