@@ -42,13 +42,16 @@ Under the hood, the platform pairs a **NestJS** backend for constraint-based cal
 
 ```text
 PandAI/
-├── apps/
-│   ├── mobile/  
-│   └── api/       
-├── ml-service/        
 ├── .github/
-│   └── workflows/       
-└── docker-compose.yml     
+│   └── workflows/        # CI/CD pipelines (GitHub Actions)
+├── apps/
+│   ├── api/              # NestJS backend & Prisma ORM
+│   └── mobile/           # Expo (React Native) mobile client
+├── datasheet/            # Training dataset
+├── machine-learning/     # Model training notebook & tuning artifacts
+├── ml-service/           # FastAPI ML inference service
+├── .env.example
+└── docker-compose.yml
 ```
 
 ---
