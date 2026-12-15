@@ -103,7 +103,7 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 .send({ ...validTaskBody, title: '' })
                 .expect(400);
 
-            expect(res.body.message).toBe('Judul tugas tidak boleh kosong');
+            expect(res.body.message).toEqual(['Judul tugas tidak boleh kosong']);
             expect(mockTasksService.create).not.toHaveBeenCalled();
         });
 
@@ -114,9 +114,9 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 .send({ ...validTaskBody, type: 'lainnya' })
                 .expect(400);
 
-            expect(res.body.message).toBe(
+            expect(res.body.message).toEqual([
                 "Parameter type harus berupa 'laporan', 'soal_latihan', 'belajar', 'coding', atau 'presentasi'",
-            );
+            ]);
             expect(mockTasksService.create).not.toHaveBeenCalled();
         });
 
@@ -127,7 +127,7 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 .send({ ...validTaskBody, course_id: 'bukan-uuid' })
                 .expect(400);
 
-            expect(res.body.message).toBe('Format course_id tidak valid (harus UUID)');
+            expect(res.body.message).toEqual(['Format course_id tidak valid (harus UUID)']);
             expect(mockTasksService.create).not.toHaveBeenCalled();
         });
 
@@ -138,7 +138,7 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 .send({ ...validTaskBody, deadline: 'besok-sore' })
                 .expect(400);
 
-            expect(res.body.message).toBe('Format tanggal deadline tidak sesuai');
+            expect(res.body.message).toEqual(['Format tanggal deadline tidak sesuai']);
             expect(mockTasksService.create).not.toHaveBeenCalled();
         });
 
@@ -149,7 +149,7 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 .send({ ...validTaskBody, size: 2.5 })
                 .expect(400);
 
-            expect(res.body.message).toBe('Parameter size harus berupa angka (integer)');
+            expect(res.body.message).toEqual(['Parameter size harus berupa angka (integer)']);
             expect(mockTasksService.create).not.toHaveBeenCalled();
         });
 

@@ -8,7 +8,14 @@ export class UsersService {
 
   // Helper konversi string "HH:mm" ke Date (untuk tipe @db.Time Prisma)
   private parseTime(timeStr: string): Date {
-    return new Date(`1970-01-01T${timeStr}:00.000Z`);
+    if (typeof timeStr !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(timeStr)) {
+      throw new BadRequestException(['Format waktu harus HH:mm (00:00 - 23:59)']);
+    }
+    const date = new Date(`1970-01-01T${timeStr}:00.000Z`);
+    if (Number.isNaN(date.getTime())) {
+      throw new BadRequestException(['Format waktu tidak valid']);
+    }
+    return date;
   }
 
   // Helper konversi Date ke string "HH:mm"
@@ -64,9 +71,12 @@ export class UsersService {
       throw new BadRequestException(['Jam tidur dan jam produktif tidak boleh tumpang tindih']);
     }
 
-    // Pengecekan eksistensi data untuk PUT
+    // Pengecekan eksistensi user (untuk POST & PUT) serta preferensi awal (untuk PUT)
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!isCreate && (!user || !user.sleep_time_start)) {
+    if (!user) {
+      throw new NotFoundException('User tidak ditemukan.');
+    }
+    if (!isCreate && (!user.sleep_time_start || !user.productive_time_start)) {
       throw new NotFoundException('Data preferensi belum ditemukan. Silakan lengkapi onboarding terlebih dahulu.');
     }
 

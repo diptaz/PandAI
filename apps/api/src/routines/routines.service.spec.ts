@@ -75,6 +75,29 @@ describe('RoutinesService', () => {
         expect(result.routine.activity_name).toBe('Rapat Organisasi');
     });
 
+    it('harus menolak input spasi saja pada create dan update (400 Bad Request)', async () => {
+        await expect(
+            service.create('user-uuid-1', {
+                activity_name: '   ',
+                day_of_week: 'Monday',
+                start_time: '08:00',
+                end_time: '10:00',
+            }),
+        ).rejects.toThrow(new BadRequestException(['Nama aktivitas rutin tidak boleh kosong']));
+
+        await expect(
+            service.update('user-uuid-1', 'routine-uuid-1', {
+                activity_name: '   ',
+                day_of_week: 'Monday',
+                start_time: '08:00',
+                end_time: '10:00',
+            }),
+        ).rejects.toThrow(new BadRequestException(['Nama aktivitas rutin tidak boleh kosong']));
+
+        expect(mockPrisma.routine.create).not.toHaveBeenCalled();
+        expect(mockPrisma.routine.update).not.toHaveBeenCalled();
+    });
+
     it('harus menolak jika waktu selesai <= waktu mulai', async () => {
         await expect(
             service.create('user-uuid-1', {
@@ -86,6 +109,65 @@ describe('RoutinesService', () => {
         ).rejects.toThrow(BadRequestException);
 
         expect(mockPrisma.routine.create).not.toHaveBeenCalled();
+    });
+
+    it('harus memperbarui agenda rutin milik user sendiri (200 OK)', async () => {
+        mockPrisma.routine.findUnique.mockResolvedValue({
+            id: 'routine-uuid-1',
+            user_id: 'user-uuid-1',
+        });
+        mockPrisma.routine.update.mockResolvedValue({
+            id: 'routine-uuid-1',
+            title: 'Asisten Lab',
+            day_of_week: 'Wednesday',
+            start_time: new Date('1970-01-01T13:00:00.000Z'),
+            end_time: new Date('1970-01-01T15:00:00.000Z'),
+        });
+
+        const result = await service.update('user-uuid-1', 'routine-uuid-1', {
+            activity_name: '  Asisten Lab  ',
+            day_of_week: 'Wednesday',
+            start_time: '13:00',
+            end_time: '15:00',
+        });
+
+        expect(mockPrisma.routine.update).toHaveBeenCalledWith({
+            where: { id: 'routine-uuid-1' },
+            data: {
+                title: 'Asisten Lab',
+                day_of_week: 'Wednesday',
+                start_time: new Date('1970-01-01T13:00:00.000Z'),
+                end_time: new Date('1970-01-01T15:00:00.000Z'),
+            },
+        });
+        expect(result).toEqual({
+            statusCode: 200,
+            message: 'Agenda rutin berhasil diperbarui',
+            routine: {
+                schedule_id: 'routine-uuid-1',
+                activity_name: 'Asisten Lab',
+                day_of_week: 'Wednesday',
+                start_time: '13:00',
+                end_time: '15:00',
+            },
+        });
+    });
+
+    it('harus melempar NotFoundException (404) jika mengubah agenda yang tidak ada', async () => {
+        mockPrisma.routine.findUnique.mockResolvedValue(null);
+
+        await expect(
+            service.update('user-uuid-1', 'missing-id', {
+                activity_name: 'Asisten Lab',
+                day_of_week: 'Wednesday',
+                start_time: '13:00',
+                end_time: '15:00',
+            }),
+        ).rejects.toThrow(
+            new NotFoundException('Agenda rutin dengan ID tersebut tidak ditemukan.'),
+        );
+
+        expect(mockPrisma.routine.update).not.toHaveBeenCalled();
     });
 
     it('harus melempar ForbiddenException (403) jika mengubah agenda milik user lain', async () => {
@@ -104,6 +186,21 @@ describe('RoutinesService', () => {
         ).rejects.toThrow(
             new ForbiddenException('Anda tidak memiliki izin untuk mengubah agenda rutin ini.'),
         );
+
+        expect(mockPrisma.routine.update).not.toHaveBeenCalled();
+    });
+
+    it('harus melempar ForbiddenException (403) jika menghapus agenda milik user lain', async () => {
+        mockPrisma.routine.findUnique.mockResolvedValue({
+            id: 'routine-uuid-1',
+            user_id: 'other-user',
+        });
+
+        await expect(service.remove('user-uuid-1', 'routine-uuid-1')).rejects.toThrow(
+            new ForbiddenException('Anda tidak memiliki izin untuk menghapus agenda rutin ini.'),
+        );
+
+        expect(mockPrisma.routine.delete).not.toHaveBeenCalled();
     });
 
     it('harus melempar NotFoundException (404) jika menghapus agenda yang tidak ada', async () => {

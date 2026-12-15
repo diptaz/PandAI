@@ -66,7 +66,7 @@ describe('AuthController (HTTP & Guards)', () => {
         })
         .expect(400);
 
-      expect(res.body.message).toBe('Nama tidak boleh kosong');
+      expect(res.body.message).toEqual(['Nama tidak boleh kosong']);
       expect(mockAuthService.register).not.toHaveBeenCalled();
     });
 
@@ -80,7 +80,7 @@ describe('AuthController (HTTP & Guards)', () => {
         })
         .expect(400);
 
-      expect(res.body.message).toBe('Format email tidak valid');
+      expect(res.body.message).toEqual(['Format email tidak valid']);
       expect(mockAuthService.register).not.toHaveBeenCalled();
     });
 
@@ -94,22 +94,22 @@ describe('AuthController (HTTP & Guards)', () => {
         })
         .expect(400);
 
-      expect(res.body.message).toBe('Password minimal 8 karakter');
+      expect(res.body.message).toEqual(['Password minimal 8 karakter']);
       expect(mockAuthService.register).not.toHaveBeenCalled();
     });
 
     it('harus mengembalikan 400 dengan pesan Bahasa Indonesia pada POST /auth/login jika body kosong', async () => {
       const res = await request(app.getHttpServer()).post('/auth/login').send({}).expect(400);
 
-      expect(typeof res.body.message).toBe('string');
-      expect(res.body.message).toMatch(/email/i);
+      expect(Array.isArray(res.body.message)).toBe(true);
+      expect(res.body.message.some((msg: string) => /email/i.test(msg))).toBe(true);
       expect(mockAuthService.login).not.toHaveBeenCalled();
     });
 
     it('harus mengembalikan 400 pada POST /auth/refresh jika refresh_token tidak dilampirkan', async () => {
       const res = await request(app.getHttpServer()).post('/auth/refresh').send({}).expect(400);
 
-      expect(res.body.message).toBe('Refresh token wajib dilampirkan.');
+      expect(res.body.message).toEqual(['Refresh token wajib dilampirkan.']);
       expect(mockAuthService.refresh).not.toHaveBeenCalled();
     });
   });

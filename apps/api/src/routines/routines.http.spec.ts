@@ -101,7 +101,7 @@ describe('RoutinesController (HTTP, Validation & Guards)', () => {
                 .send({ ...validRoutineBody, activity_name: '' })
                 .expect(400);
 
-            expect(res.body.message).toBe('Nama aktivitas rutin tidak boleh kosong');
+            expect(res.body.message).toEqual(['Nama aktivitas rutin tidak boleh kosong']);
             expect(mockRoutinesService.create).not.toHaveBeenCalled();
         });
 
@@ -112,9 +112,9 @@ describe('RoutinesController (HTTP, Validation & Guards)', () => {
                 .send({ ...validRoutineBody, day_of_week: 'Jumat' })
                 .expect(400);
 
-            expect(res.body.message).toBe(
+            expect(res.body.message).toEqual([
                 'day_of_week harus berupa Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, atau Sunday',
-            );
+            ]);
             expect(mockRoutinesService.create).not.toHaveBeenCalled();
         });
 
@@ -125,7 +125,7 @@ describe('RoutinesController (HTTP, Validation & Guards)', () => {
                 .send({ ...validRoutineBody, start_time: '25:99' })
                 .expect(400);
 
-            expect(res.body.message).toBe('Format start_time dan end_time harus HH:mm');
+            expect(res.body.message).toEqual(['Format start_time dan end_time harus HH:mm']);
             expect(mockRoutinesService.create).not.toHaveBeenCalled();
         });
 

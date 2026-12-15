@@ -100,7 +100,7 @@ describe('CoursesController (HTTP, Validation & Guards)', () => {
                 .send({ ...validCourseBody, name: '' })
                 .expect(400);
 
-            expect(res.body.message).toBe('Nama mata kuliah tidak boleh kosong');
+            expect(res.body.message).toEqual(['Nama mata kuliah tidak boleh kosong']);
             expect(mockCoursesService.create).not.toHaveBeenCalled();
         });
 
@@ -112,7 +112,10 @@ describe('CoursesController (HTTP, Validation & Guards)', () => {
                     .send({ ...validCourseBody, confidence_level: invalidLevel })
                     .expect(400);
 
-                expect(res.body.message).toBe('confidence_level harus berada di antara 1 dan 5');
+                expect(Array.isArray(res.body.message)).toBe(true);
+                expect(res.body.message).toEqual(
+                    expect.arrayContaining(['confidence_level harus berada di antara 1 dan 5']),
+                );
             }
 
             expect(mockCoursesService.create).not.toHaveBeenCalled();
