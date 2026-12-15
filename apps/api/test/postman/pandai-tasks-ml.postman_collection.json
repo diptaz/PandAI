@@ -1,0 +1,1799 @@
+{
+  "info": {
+    "_postman_id": "c9d5f230-8e56-4d04-9f3c-5e0a4b31c027",
+    "name": "PandAI Backend - KAN-27 Tasks & ML Duration Prediction (Import & Drag ke 'backend')",
+    "description": "Koleksi Postman QA untuk modul Manajemen Tugas & Integrasi Prediksi Durasi ML (KAN-27 / US-5 / TC-05, TC-14, FR-PRD-01, FR-PRD-02, NFR-RES-01).\n\nStruktur 2 folder terpisah:\n1. 'tasks-ml' (35 request) -> Jalankan saat postgres-db, ml-service, dan backend SEMUA HIDUP.\n   Memverifikasi: /ml/health, CRUD tasks, integrasi live BE -> ML (regresi Blocker payload nested features & response estimated_duration_hours/factors), optimasi no-repredict saat hanya title/deadline berubah, re-predict monoton saat size naik, pengaruh course_mastery (1 vs 5), BVA/negative cases, IDOR 2 akun (403), token confusion (401), dan cleanup.\n2. 'tasks-ml-fault-injection' (7 request) -> Jalankan TERPISAH HANYA saat ml-service DIMATIKAN ('docker compose stop ml-service').\n   Memverifikasi FR-PRD-02 & NFR-RES-01: tugas tetap tersimpan (201, bukan 500) dan kolom prediksi ML terisi null secara aman.\n\nCatatan:\n- Memakai 'base_backend' (http://localhost:3000) dan 'base_ml' (http://localhost:8000) agar tidak bentrok dengan 'baseUrl' koleksi ML Service.\n- Request happy path memakai type 'Laporan' yang valid di BE & ML. Tambahkan skenario untuk kategori 5 final ('soal_latihan'/'belajar'/'praktikum') setelah pemetaan enum dikunci bersama tim ML.\n- Rate Limit Auth: 5 request / 15 menit per IP. Folder 'tasks-ml' memakai 2 register + 2 login; folder fault injection memakai 1 register + 1 login.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_backend",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "base_ml",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "testPassword",
+      "value": "SecurePass123!",
+      "type": "string"
+    },
+    {
+      "key": "userAEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userBEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userAToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userARefreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userBToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "courseA1Id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "courseA2Id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "taskId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "initialEstimatedHours",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "initialPredictedAt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fiEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fiToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fiCourseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "fiTaskId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "tasks-ml",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('base_backend')) {",
+              "    pm.collectionVariables.set('base_backend', 'http://localhost:3000');",
+              "}",
+              "if (!pm.collectionVariables.get('base_ml')) {",
+              "    pm.collectionVariables.set('base_ml', 'http://localhost:8000');",
+              "}",
+              "if (!pm.collectionVariables.get('testPassword')) {",
+              "    pm.collectionVariables.set('testPassword', 'SecurePass123!');",
+              "}",
+              "['userAEmail', 'userBEmail', 'userAToken', 'userARefreshToken', 'userBToken', 'courseA1Id', 'courseA2Id', 'taskId', 'initialEstimatedHours', 'initialPredictedAt'].forEach((k) => {",
+              "    if (!pm.collectionVariables.has(k)) {",
+              "        pm.collectionVariables.set(k, '');",
+              "    }",
+              "});"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "00 - Pre-check ML Health & Setup Akun + Courses (P0)",
+          "item": [
+            {
+              "name": "01. Pre-check - ML Service Health GET /ml/health (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('ML Service hidup dan mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Model ML sudah termuat (model_loaded: true) dan memiliki model_version', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.status).to.eql('ok');",
+                      "    pm.expect(json.model_loaded).to.eql(true);",
+                      "    pm.expect(json.model_version).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_ml}}/ml/health",
+                  "host": ["{{base_ml}}"],
+                  "path": ["ml", "health"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "02. Setup - Register User A (201)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const ts = Date.now();",
+                      "pm.collectionVariables.set('userAEmail', `qa.kan27.a.${ts}@example.com`);",
+                      "pm.collectionVariables.set('userBEmail', `qa.kan27.b.${ts}@example.com`);",
+                      "pm.collectionVariables.set('userAToken', '');",
+                      "pm.collectionVariables.set('userARefreshToken', '');",
+                      "pm.collectionVariables.set('userBToken', '');",
+                      "pm.collectionVariables.set('courseA1Id', '');",
+                      "pm.collectionVariables.set('courseA2Id', '');",
+                      "pm.collectionVariables.set('taskId', '');",
+                      "pm.collectionVariables.set('initialEstimatedHours', '');",
+                      "pm.collectionVariables.set('initialPredictedAt', '');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Register User A mengembalikan 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA Tasks User A\",\n  \"email\": \"{{userAEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/register",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "register"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. Setup - Login User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.access_token) pm.collectionVariables.set('userAToken', json.access_token);",
+                      "if (json && json.refresh_token) pm.collectionVariables.set('userARefreshToken', json.refresh_token);",
+                      "pm.test('Login User A mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(json.access_token).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{userAEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/login",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "login"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Setup - Create Course A1 (confidence_level = 1, 201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.course && json.course.course_id) {",
+                      "    pm.collectionVariables.set('courseA1Id', json.course.course_id);",
+                      "}",
+                      "pm.test('Course A1 (mastery 1 - sangat rendah) berhasil dibuat (201)', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    pm.expect(json.course.course_id).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Database\",\n  \"confidence_level\": 1\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "05. Setup - Create Course A2 (confidence_level = 5, 201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.course && json.course.course_id) {",
+                      "    pm.collectionVariables.set('courseA2Id', json.course.course_id);",
+                      "}",
+                      "pm.test('Course A2 (mastery 5 - sangat baik) berhasil dibuat (201)', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    pm.expect(json.course.course_id).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Pemrograman Web\",\n  \"confidence_level\": 5\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "06. Setup - Register User B untuk Uji IDOR (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Register User B mengembalikan 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA Tasks IDOR User B\",\n  \"email\": \"{{userBEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/register",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "register"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "07. Setup - Login User B untuk Uji IDOR (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.access_token) pm.collectionVariables.set('userBToken', json.access_token);",
+                      "pm.test('Login User B mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(json.access_token).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{userBEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/login",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "login"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "01 - Tasks CRUD & Live BE-ML Prediction (TC-05, FR-PRD-01, P0)",
+          "item": [
+            {
+              "name": "08. Create Task - Happy Path + Normalisasi Kapital 'Laporan' (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.task_id) pm.collectionVariables.set('taskId', json.task_id);",
+                      "pm.test('POST /tasks/create mengembalikan 201 Created dan task_id UUID', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    pm.expect(json.statusCode).to.eql(201);",
+                      "    pm.expect(json.message).to.eql('Tugas berhasil disimpan');",
+                      "    pm.expect(json.task_id).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"Laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "09. Get Task Detail - Verifikasi Integrasi BE-ML Nyata (200 — Regresi Blocker ML Contract)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /tasks/:task_id mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Type dinormalisasi lowercase dan field dasar sesuai kontrak', function () {",
+                      "    const t = pm.response.json().task;",
+                      "    pm.expect(t.task_id).to.eql(pm.collectionVariables.get('taskId'));",
+                      "    pm.expect(t.title).to.eql('Laporan DB');",
+                      "    pm.expect(t.course_name).to.eql('Database');",
+                      "    pm.expect(t.type).to.eql('laporan');",
+                      "    pm.expect(t.size).to.eql(10);",
+                      "    pm.expect(t.completion_status).to.eql('Belum');",
+                      "});",
+                      "pm.test('Integrasi BE -> ML berhasil: estimasi, rentang min<=est<=max, faktor, model_version & predicted_at terisi (BUKAN null)', function () {",
+                      "    const t = pm.response.json().task;",
+                      "    pm.expect(t.estimated_duration_hours, 'estimated_duration_hours tidak boleh null saat ML aktif').to.be.a('number').and.above(0);",
+                      "    pm.expect(t.duration_range_hours, 'duration_range_hours tidak boleh null').to.be.an('object');",
+                      "    pm.expect(t.duration_range_hours.min).to.be.a('number').and.above(0);",
+                      "    pm.expect(t.duration_range_hours.max).to.be.a('number').and.above(0);",
+                      "    pm.expect(t.duration_range_hours.min).to.be.at.most(t.estimated_duration_hours);",
+                      "    pm.expect(t.estimated_duration_hours).to.be.at.most(t.duration_range_hours.max);",
+                      "    pm.expect(t.influencing_factors, 'influencing_factors harus terisi dari response ML').to.be.an('array').and.have.lengthOf.at.least(2);",
+                      "    pm.expect(t.model_version).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(t.predicted_at).to.be.a('string').and.not.be.empty;",
+                      "    pm.collectionVariables.set('initialEstimatedHours', String(t.estimated_duration_hours));",
+                      "    pm.collectionVariables.set('initialPredictedAt', t.predicted_at);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "10. Update Task - Hanya Judul & Deadline Berubah (Tidak Re-Predict ML, 200)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "setTimeout(() => {}, 1100);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT /tasks/:task_id mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().message).to.eql('Data tugas berhasil diperbarui');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB Revisi Typo\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-29T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "11. Get Task Detail - Pastikan predicted_at & Estimasi Tetap Sama (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Judul terbarui tanpa memicu re-predict ML (predicted_at tetap sama)', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const t = pm.response.json().task;",
+                      "    pm.expect(t.title).to.eql('Laporan DB Revisi Typo');",
+                      "    pm.expect(t.predicted_at).to.eql(pm.collectionVariables.get('initialPredictedAt'));",
+                      "    pm.expect(t.estimated_duration_hours).to.eql(Number(pm.collectionVariables.get('initialEstimatedHours')));",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "12. Update Task - Naikkan Size (10 -> 25) Memicu Re-Predict Monoton (200)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "setTimeout(() => {}, 1100);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT dengan size baru mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB Panjang\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-29T23:59:00Z\",\n  \"size\": 25\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "13. Get Task Detail - Verifikasi Re-Predict Monoton (>= Estimasi Awal, 200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Size lebih besar memicu predicted_at baru dan estimasi monoton (>= awal)', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const t = pm.response.json().task;",
+                      "    const prevEst = Number(pm.collectionVariables.get('initialEstimatedHours'));",
+                      "    pm.expect(t.size).to.eql(25);",
+                      "    pm.expect(t.predicted_at).to.not.eql(pm.collectionVariables.get('initialPredictedAt'));",
+                      "    pm.expect(t.estimated_duration_hours).to.be.a('number').and.at.least(prevEst);",
+                      "    pm.expect(t.duration_range_hours.min).to.be.at.most(t.estimated_duration_hours);",
+                      "    pm.expect(t.estimated_duration_hours).to.be.at.most(t.duration_range_hours.max);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "14. Update Task - Pindah ke Course Mastery Tinggi (1 -> 5, size = 10, 200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT pindah course_id ke Course A2 (mastery 5) mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan Web\",\n  \"course_id\": \"{{courseA2Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-29T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "15. Get Task Detail - Verifikasi Mastery Tinggi Lebih Cepat (< Estimasi Awal, 200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Dengan size sama (10), course mastery 5 menghasilkan estimasi lebih cepat daripada mastery 1', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const t = pm.response.json().task;",
+                      "    const mastery1Est = Number(pm.collectionVariables.get('initialEstimatedHours'));",
+                      "    pm.expect(t.course_name).to.eql('Pemrograman Web');",
+                      "    pm.expect(t.estimated_duration_hours).to.be.a('number').and.below(mastery1Est);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "02 - Negative, Validation & BVA Cases (TC-14, P0/P1)",
+          "item": [
+            {
+              "name": "16. Create Task - Negative Title Kosong '' (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Title kosong ditolak 400 (tidak boleh 500)', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "17. Create Task - Negative Title Hanya Spasi '   ' (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Title berisi spasi saja ditolak 400', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"   \",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "18. Create Task - Negative course_id Bukan UUID (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('course_id bukan UUID ditolak 400', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"bukan-uuid\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "19. Create Task - Negative course_id Tidak Ditemukan (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('course_id UUID valid tetapi tidak ada di DB mengembalikan 404 Not Found', function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"00000000-0000-4000-8000-000000000000\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "20. Create Task - Negative Deadline Invalid (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Format deadline bukan ISO-8601 ditolak 400', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"besok-sore\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "21. Create Task - BVA size = 0 (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('size = 0 ditolak 400 (minimal 1)', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 0\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "22. Create Task - BVA size = -5 (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('size negatif (-5) ditolak 400', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": -5\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "23. Create Task - BVA size = 2.5 Non-Integer (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('size pecahan (2.5) ditolak 400', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 2.5\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "24. Create Task - Negative type Tidak Valid (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('type di luar kategori valid ditolak 400', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"jenis_ngawur_999\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "25. Get Task Detail - Negative task_id Bukan UUID (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('task_id bukan UUID ditolak 400 oleh ParseUUIDPipe', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/bukan-uuid",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "bukan-uuid"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "03 - Security, IDOR Cross-User & Token Confusion (TC-14, P0)",
+          "item": [
+            {
+              "name": "26. Security - Tanpa Authorization Header di POST /tasks/create (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Request tanpa Authorization header ditolak 401', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Laporan DB\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 10\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "27. Security - Refresh Token Ditolak sebagai Bearer di GET /tasks/:id (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('refresh_token tidak boleh diterima sebagai Bearer token (401)', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userARefreshToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "28. IDOR - User B Buat Task di Course Milik User A (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh membuat tugas pada mata kuliah milik User A (403)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Tugas Bajakan\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 5\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "29. IDOR - User B Lihat Task Milik User A (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh melihat detail tugas milik User A (403)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "30. IDOR - User B Ubah Task Milik User A (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh mengubah tugas milik User A (403)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Diubah User B\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-28T23:59:00Z\",\n  \"size\": 5\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "31. IDOR - User B Hapus Task Milik User A (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh menghapus tugas milik User A (403)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "04 - Cleanup & Verify Delete (P1)",
+          "item": [
+            {
+              "name": "32. Cleanup - Delete Task User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('DELETE /tasks/:task_id mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().message).to.eql('Tugas berhasil dihapus beserta jadwal yang terkait dengannya');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "33. Verify - Get Task yang Sudah Dihapus (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET task yang sudah dihapus mengembalikan 404 Not Found', function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["tasks", "{{taskId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "34. Cleanup - Delete Course A1 (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Course A1 berhasil dihapus (200)', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseA1Id}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseA1Id}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "35. Cleanup - Delete Course A2 (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Course A2 berhasil dihapus (200)', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseA2Id}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseA2Id}}"]
+                }
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "tasks-ml-fault-injection",
+      "description": "JALANKAN FOLDER INI SECARA TERPISAH HANYA SETELAH MEMATIKAN ml-service ('docker compose stop ml-service').\nMemverifikasi FR-PRD-02 & NFR-RES-01: tugas tetap tersimpan (201, 0% HTTP 500) dengan kolom prediksi bernilai null.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('base_backend')) {",
+              "    pm.collectionVariables.set('base_backend', 'http://localhost:3000');",
+              "}",
+              "if (!pm.collectionVariables.get('testPassword')) {",
+              "    pm.collectionVariables.set('testPassword', 'SecurePass123!');",
+              "}",
+              "['fiEmail', 'fiToken', 'fiCourseId', 'fiTaskId'].forEach((k) => {",
+              "    if (!pm.collectionVariables.has(k)) {",
+              "        pm.collectionVariables.set(k, '');",
+              "    }",
+              "});"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "01. Fault Injection Setup - Register User (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('fiEmail', `qa.kan27.fi.${Date.now()}@example.com`);",
+                  "pm.collectionVariables.set('fiToken', '');",
+                  "pm.collectionVariables.set('fiCourseId', '');",
+                  "pm.collectionVariables.set('fiTaskId', '');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Register akun fault injection berhasil (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA Fault Injection User\",\n  \"email\": \"{{fiEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_backend}}/auth/register",
+              "host": ["{{base_backend}}"],
+              "path": ["auth", "register"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "02. Fault Injection Setup - Login User (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.access_token) pm.collectionVariables.set('fiToken', json.access_token);",
+                  "pm.test('Login akun fault injection berhasil (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{fiEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_backend}}/auth/login",
+              "host": ["{{base_backend}}"],
+              "path": ["auth", "login"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "03. Fault Injection Setup - Create Course (201)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.course && json.course.course_id) {",
+                  "    pm.collectionVariables.set('fiCourseId', json.course.course_id);",
+                  "}",
+                  "pm.test('Course fault injection berhasil dibuat (201)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sistem Operasi\",\n  \"confidence_level\": 3\n}"
+            },
+            "url": {
+              "raw": "{{base_backend}}/courses/create",
+              "host": ["{{base_backend}}"],
+              "path": ["courses", "create"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "04. Create Task Saat ml-service Mati (Expect 201, NOT 500 — FR-PRD-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.task_id) pm.collectionVariables.set('fiTaskId', json.task_id);",
+                  "pm.test('Tidak boleh HTTP 500 saat ml-service mati (NFR-RES-01)', function () {",
+                  "    pm.expect(pm.response.code).to.be.below(500);",
+                  "});",
+                  "pm.test('Tugas tetap tersimpan dengan status 201 Created (FR-PRD-02)', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "    pm.expect(json.task_id).to.be.a('string').and.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Laporan OS Tanpa ML\",\n  \"course_id\": \"{{fiCourseId}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"2026-12-30T23:59:00Z\",\n  \"size\": 8\n}"
+            },
+            "url": {
+              "raw": "{{base_backend}}/tasks/create",
+              "host": ["{{base_backend}}"],
+              "path": ["tasks", "create"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "05. Get Task Detail - Verifikasi Fallback Kolom ML = null (FR-PRD-02)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GET /tasks/:task_id mengembalikan 200 dengan kolom prediksi null (estimasi belum tersedia)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const t = pm.response.json().task;",
+                  "    pm.expect(t.title).to.eql('Laporan OS Tanpa ML');",
+                  "    pm.expect(t.estimated_duration_hours).to.eql(null);",
+                  "    pm.expect(t.duration_range_hours).to.eql(null);",
+                  "    pm.expect(t.influencing_factors).to.eql([]);",
+                  "    pm.expect(t.model_version).to.eql(null);",
+                  "    pm.expect(t.predicted_at).to.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_backend}}/tasks/{{fiTaskId}}",
+              "host": ["{{base_backend}}"],
+              "path": ["tasks", "{{fiTaskId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "06. Cleanup - Delete Task Fault Injection (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Task fault injection berhasil dihapus (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_backend}}/tasks/{{fiTaskId}}",
+              "host": ["{{base_backend}}"],
+              "path": ["tasks", "{{fiTaskId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07. Cleanup - Delete Course Fault Injection (200)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Course fault injection berhasil dihapus (200)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_backend}}/courses/{{fiCourseId}}",
+              "host": ["{{base_backend}}"],
+              "path": ["courses", "{{fiCourseId}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}
