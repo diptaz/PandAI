@@ -52,6 +52,19 @@ describe('CoursesService', () => {
         });
     });
 
+    it('harus menolak input spasi saja pada create dan update (400 Bad Request)', async () => {
+        await expect(
+            service.create('user-uuid-1', { name: '   ', confidence_level: 3 }),
+        ).rejects.toThrow(new BadRequestException(['Nama mata kuliah tidak boleh kosong']));
+
+        await expect(
+            service.update('user-uuid-1', 'course-uuid-1', { name: '   ', confidence_level: 3 }),
+        ).rejects.toThrow(new BadRequestException(['Nama mata kuliah tidak boleh kosong']));
+
+        expect(mockPrisma.course.create).not.toHaveBeenCalled();
+        expect(mockPrisma.course.update).not.toHaveBeenCalled();
+    });
+
     it('harus menolak jika jumlah mata kuliah sudah mencapai batas maksimal 20', async () => {
         mockPrisma.course.count.mockResolvedValue(MAX_COURSES_PER_USER);
 
@@ -116,6 +129,14 @@ describe('CoursesService', () => {
         expect(result.course.tasks[0]?.task_id).toBe('task-uuid-1');
     });
 
+    it('harus melempar NotFoundException (404) jika detail course tidak ditemukan', async () => {
+        mockPrisma.course.findUnique.mockResolvedValue(null);
+
+        await expect(service.findOne('user-uuid-1', 'missing-id')).rejects.toThrow(
+            new NotFoundException('Mata kuliah dengan ID tersebut tidak ditemukan.'),
+        );
+    });
+
     it('harus melempar ForbiddenException (403) jika mengakses course milik user lain', async () => {
         mockPrisma.course.findUnique.mockResolvedValue({
             id: 'course-uuid-1',
@@ -153,6 +174,52 @@ describe('CoursesService', () => {
                 confidence_level: 4,
             },
         });
+    });
+
+    it('harus melempar NotFoundException (404) jika mengubah course yang tidak ada', async () => {
+        mockPrisma.course.findUnique.mockResolvedValue(null);
+
+        await expect(
+            service.update('user-uuid-1', 'missing-id', {
+                name: 'Basis Data Lanjut',
+                confidence_level: 4,
+            }),
+        ).rejects.toThrow(
+            new NotFoundException('Mata kuliah dengan ID tersebut tidak ditemukan.'),
+        );
+
+        expect(mockPrisma.course.update).not.toHaveBeenCalled();
+    });
+
+    it('harus melempar ForbiddenException (403) jika mengubah course milik user lain', async () => {
+        mockPrisma.course.findUnique.mockResolvedValue({
+            id: 'course-uuid-1',
+            user_id: 'other-user',
+        });
+
+        await expect(
+            service.update('user-uuid-1', 'course-uuid-1', {
+                name: 'Basis Data Lanjut',
+                confidence_level: 4,
+            }),
+        ).rejects.toThrow(
+            new ForbiddenException('Anda tidak memiliki izin untuk mengubah mata kuliah ini.'),
+        );
+
+        expect(mockPrisma.course.update).not.toHaveBeenCalled();
+    });
+
+    it('harus melempar ForbiddenException (403) jika menghapus course milik user lain', async () => {
+        mockPrisma.course.findUnique.mockResolvedValue({
+            id: 'course-uuid-1',
+            user_id: 'other-user',
+        });
+
+        await expect(service.remove('user-uuid-1', 'course-uuid-1')).rejects.toThrow(
+            new ForbiddenException('Anda tidak memiliki izin untuk menghapus mata kuliah ini.'),
+        );
+
+        expect(mockPrisma.course.delete).not.toHaveBeenCalled();
     });
 
     it('harus melempar NotFoundException (404) jika menghapus course yang tidak ada', async () => {

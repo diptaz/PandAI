@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -12,6 +13,6 @@ import { UsersModule } from './users/users.module.js';
 @Module({
   imports: [PrismaModule, AuthModule, ThrottlerModule.forRoot(APP_THROTTLER_OPTIONS), UsersModule, RoutinesModule, CoursesModule],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard, }],
 })
 export class AppModule { }
