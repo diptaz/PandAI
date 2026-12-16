@@ -1,20 +1,37 @@
 <div align="center">
-  <img src="https://github.com/user-attachments/assets/49bda70e-67fc-463a-bfd3-4375d992967e" alt="PandAI Logo" width="120" height="120">
+  <img
+    src="https://github.com/user-attachments/assets/75e1d7d1-b5d8-427a-b192-c666d4f077fa"
+    alt="JIPAN, PandAI's panda study companion, on a pine-green hero banner"
+    width="1568"
+    height="900"
+  />
 
-  <h1 align="center">PandAI - Intelligent Study Planner</h1>
+  <h1 align="center">PandAI</h1>
 
   <p align="center">
-    Adaptive task scheduling and personalized study duration prediction powered by constraint solving and machine learning.
-    <br />
-    <br />
-    <a href="https://github.com/diptaz/PandAI/issues/new?labels=bug&template=bug_report.md">Report Bug</a>
-    ·
-    <a href="https://github.com/diptaz/PandAI/issues/new?labels=enhancement&template=user_story.md">Request Feature</a>
+    <strong>Study planner for college students.</strong><br />
+    Estimates how long each assignment will take with machine learning and schedules study blocks around your classes, sleep, and focus hours.
+  </p>
+
+  <p align="center">
+    <a href="#getting-started"><img src="https://img.shields.io/badge/Run_Locally-2F6B4F?style=for-the-badge" alt="Run Locally" width="115" height="28" /></a>&nbsp;
+    <a href="https://github.com/diptaz/PandAI/issues/new?labels=bug&template=bug_report.md"><img src="https://img.shields.io/badge/Report_a_Bug-3B4D44?style=for-the-badge" alt="Report a Bug" width="122" height="28" /></a>&nbsp;
+    <a href="https://github.com/diptaz/PandAI/issues/new?labels=enhancement&template=user_story.md"><img src="https://img.shields.io/badge/Request_a_Feature-3B4D44?style=for-the-badge" alt="Request a Feature" width="162" height="28" /></a>
+  </p>
+
+  <p align="center">
+    <a href="https://github.com/diptaz/PandAI/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/diptaz/PandAI/ci.yml?branch=integration%2Fpandai&style=flat-square&label=CI" alt="PandAI CI status on integration/pandai" height="20" /></a>&nbsp;
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-2F6B4F?style=flat-square" alt="MIT License" width="82" height="20" /></a>
+  </p>
+
+  <p align="center">
+    <a href="#overview">Overview</a> ·
+    <a href="#tech-stack">Tech Stack</a> ·
+    <a href="#repository-structure">Structure</a> ·
+    <a href="#contributing--git-workflow">Contributing</a> ·
+    <a href="#core-team">Team</a>
   </p>
 </div>
-
----
-<img width="1568" height="900" alt="PandAI" src="https://github.com/user-attachments/assets/75e1d7d1-b5d8-427a-b192-c666d4f077fa" />
 
 ---
 
