@@ -104,13 +104,13 @@ The backend, ML service, and database run together in Docker Compose so every co
 ```text
 PandAI/
 ├── .github/
-│   └── workflows/        # GitHub Actions CI quality gates
+│   └── workflows/
 ├── apps/
-│   ├── api/              # NestJS backend & Prisma schema
-│   └── mobile/           # Expo (React Native) client
-├── datasheet/            # Training datasets
-├── machine-learning/     # Training notebooks & tuning artifacts
-├── ml-service/           # FastAPI inference service & contract tests
+│   ├── api/
+│   └── mobile/
+├── datasheet/
+├── machine-learning/
+├── ml-service/
 ├── .env.example
 └── docker-compose.yml
 ```
