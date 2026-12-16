@@ -3,31 +3,31 @@ import { BadRequestException, ValidationError, ValidationPipe } from '@nestjs/co
 export const DEFAULT_VALIDATION_ERROR_MESSAGE =
   'Data yang dikirimkan tidak sesuai dengan format yang diizinkan.';
 
-export function extractFirstValidationMessage(errors: ValidationError[]): string {
+export function extractValidationMessages(errors: ValidationError[]): string[] {
+  const messages: string[] = [];
+
   for (const error of errors) {
     if (error.constraints) {
-      const firstConstraint =
-        error.constraints.isNotEmpty ?? Object.values(error.constraints)[0];
-      if (firstConstraint) {
-        return firstConstraint;
+      if (error.constraints.isNotEmpty) {
+        messages.push(error.constraints.isNotEmpty);
+      } else {
+        messages.push(...Object.values(error.constraints));
       }
     }
 
     if (error.children?.length) {
-      const childMessage = extractFirstValidationMessage(error.children);
-      if (childMessage !== DEFAULT_VALIDATION_ERROR_MESSAGE) {
-        return childMessage;
-      }
+      messages.push(...extractValidationMessages(error.children));
     }
   }
 
-  return DEFAULT_VALIDATION_ERROR_MESSAGE;
+  return messages.length > 0 ? messages : [DEFAULT_VALIDATION_ERROR_MESSAGE];
 }
 
 export function createAppValidationPipe(): ValidationPipe {
   return new ValidationPipe({
     whitelist: true,
+    transform: true,
     exceptionFactory: (errors: ValidationError[]) =>
-      new BadRequestException(extractFirstValidationMessage(errors)),
+      new BadRequestException(extractValidationMessages(errors)),
   });
 }
