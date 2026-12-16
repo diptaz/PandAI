@@ -26,15 +26,40 @@ Under the hood, the platform pairs a **NestJS** backend for constraint-based cal
 
 ## Tech Stack
 
-* [![Expo][Expo-badge]][Expo-url]
-* [![React Native][React-badge]][React-url]
-* [![NestJS][NestJS-badge]][NestJS-url]
-* [![NodeJS][Node-badge]][Node-url]
-* [![FastAPI][FastAPI-badge]][FastAPI-url]
-* [![Python][Python-badge]][Python-url]
-* [![PostgreSQL][Postgres-badge]][Postgres-url]
-* [![Docker][Docker-badge]][Docker-url]
-* [![GitHub Actions][GitHub-badge]][GitHub-url]
+<div align="center">
+
+[![Expo][Expo-badge]][Expo-url]
+[![React Native][React-badge]][React-url]
+[![JavaScript][JS-badge]][JS-url]
+
+[![NestJS][NestJS-badge]][NestJS-url]
+[![TypeScript][TS-badge]][TS-url]
+[![Node.js][Node-badge]][Node-url]
+[![Prisma][Prisma-badge]][Prisma-url]
+[![PostgreSQL][Postgres-badge]][Postgres-url]
+[![Swagger][Swagger-badge]][Swagger-url]
+[![JWT][JWT-badge]][JWT-url]
+[![Axios][Axios-badge]][Axios-url]
+
+[![FastAPI][FastAPI-badge]][FastAPI-url]
+[![Python][Python-badge]][Python-url]
+[![scikit-learn][Sklearn-badge]][Sklearn-url]
+[![Pandas][Pandas-badge]][Pandas-url]
+[![NumPy][NumPy-badge]][NumPy-url]
+[![Pydantic][Pydantic-badge]][Pydantic-url]
+[![Jupyter][Jupyter-badge]][Jupyter-url]
+[![Conda-Forge][Conda-badge]][Conda-url]
+
+[![Vitest][Vitest-badge]][Vitest-url]
+[![Pytest][Pytest-badge]][Pytest-url]
+[![Oxlint][Oxlint-badge]][Oxlint-url]
+[![Prettier][Prettier-badge]][Prettier-url]
+[![Postman][Postman-badge]][Postman-url]
+[![k6][K6-badge]][K6-url]
+[![Docker][Docker-badge]][Docker-url]
+[![GitHub Actions][GitHub-badge]][GitHub-url]
+
+</div>
 
 ---
 
@@ -43,13 +68,13 @@ Under the hood, the platform pairs a **NestJS** backend for constraint-based cal
 ```text
 PandAI/
 ├── .github/
-│   └── workflows/        # CI/CD pipelines (GitHub Actions)
+│   └── workflows/
 ├── apps/
-│   ├── api/              # NestJS backend & Prisma ORM
-│   └── mobile/           # Expo (React Native) mobile client
-├── datasheet/            # Training dataset
-├── machine-learning/     # Model training notebook & tuning artifacts
-├── ml-service/           # FastAPI ML inference service
+│   ├── api/              
+│   └── mobile/           
+├── datasheet/            
+├── machine-learning/     
+├── ml-service/           
 ├── .env.example
 └── docker-compose.yml
 ```
@@ -167,16 +192,52 @@ All commits must follow the Conventional Commits format linked to a valid issue 
 [Expo-url]: https://expo.dev/
 [React-badge]: https://img.shields.io/badge/React_Native-20232A?style=for-the-badge&logo=react&logoColor=61DAFB
 [React-url]: https://reactnative.dev/
+[JS-badge]: https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black
+[JS-url]: https://developer.mozilla.org/en-US/docs/Web/JavaScript
 [NestJS-badge]: https://img.shields.io/badge/NestJS-E0234E?style=for-the-badge&logo=nestjs&logoColor=white
 [NestJS-url]: https://nestjs.com/
+[TS-badge]: https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white
+[TS-url]: https://www.typescriptlang.org/
 [Node-badge]: https://img.shields.io/badge/Node.js-43853D?style=for-the-badge&logo=node.js&logoColor=white
 [Node-url]: https://nodejs.org/
+[Prisma-badge]: https://img.shields.io/badge/Prisma-2D3748?style=for-the-badge&logo=prisma&logoColor=white
+[Prisma-url]: https://www.prisma.io/
+[Postgres-badge]: https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white
+[Postgres-url]: https://www.postgresql.org/
+[Swagger-badge]: https://img.shields.io/badge/Swagger-85EA2D?style=for-the-badge&logo=swagger&logoColor=black
+[Swagger-url]: https://swagger.io/
+[JWT-badge]: https://img.shields.io/badge/JWT-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white
+[JWT-url]: https://jwt.io/
+[Axios-badge]: https://img.shields.io/badge/Axios-5A29E4?style=for-the-badge&logo=axios&logoColor=white
+[Axios-url]: https://axios-http.com/
 [FastAPI-badge]: https://img.shields.io/badge/FastAPI-005571?style=for-the-badge&logo=fastapi
 [FastAPI-url]: https://fastapi.tiangolo.com/
 [Python-badge]: https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white
 [Python-url]: https://www.python.org/
-[Postgres-badge]: https://img.shields.io/badge/PostgreSQL-316192?style=for-the-badge&logo=postgresql&logoColor=white
-[Postgres-url]: https://www.postgresql.org/
+[Sklearn-badge]: https://img.shields.io/badge/scikit--learn-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white
+[Sklearn-url]: https://scikit-learn.org/
+[Pandas-badge]: https://img.shields.io/badge/Pandas-150458?style=for-the-badge&logo=pandas&logoColor=white
+[Pandas-url]: https://pandas.pydata.org/
+[NumPy-badge]: https://img.shields.io/badge/NumPy-013243?style=for-the-badge&logo=numpy&logoColor=white
+[NumPy-url]: https://numpy.org/
+[Pydantic-badge]: https://img.shields.io/badge/Pydantic-E92063?style=for-the-badge&logo=pydantic&logoColor=white
+[Pydantic-url]: https://docs.pydantic.dev/
+[Jupyter-badge]: https://img.shields.io/badge/Jupyter-F37626?style=for-the-badge&logo=jupyter&logoColor=white
+[Jupyter-url]: https://jupyter.org/
+[Conda-badge]: https://img.shields.io/badge/Conda--Forge-44A833?style=for-the-badge&logo=condaforge&logoColor=white
+[Conda-url]: https://conda-forge.org/
+[Vitest-badge]: https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white
+[Vitest-url]: https://vitest.dev/
+[Pytest-badge]: https://img.shields.io/badge/Pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white
+[Pytest-url]: https://docs.pytest.org/
+[Oxlint-badge]: https://img.shields.io/badge/Oxlint-1B1F23?style=for-the-badge&logo=oxc&logoColor=white
+[Oxlint-url]: https://oxc.rs/docs/guide/usage/linter.html
+[Prettier-badge]: https://img.shields.io/badge/Prettier-F7B93E?style=for-the-badge&logo=prettier&logoColor=black
+[Prettier-url]: https://prettier.io/
+[Postman-badge]: https://img.shields.io/badge/Postman-FF6C37?style=for-the-badge&logo=postman&logoColor=white
+[Postman-url]: https://www.postman.com/
+[K6-badge]: https://img.shields.io/badge/k6-7D64FF?style=for-the-badge&logo=k6&logoColor=white
+[K6-url]: https://k6.io/
 [Docker-badge]: https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white
 [Docker-url]: https://www.docker.com/
 [GitHub-badge]: https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=github-actions&logoColor=white
