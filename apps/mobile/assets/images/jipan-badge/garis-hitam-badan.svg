@@ -1,0 +1,9 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="25.6899" height="6.97951" viewBox="0 0 25.6899 6.97951" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Garis HItam Badan">
+<path d="M0 0L5.23365 1.75198C10.1731 3.40548 15.5168 3.40549 20.4563 1.75198L25.6899 0V6.97951C17.1595 5.91739 8.53037 5.91739 0 6.97951V0Z" fill="#2D2D2D"/>
+<mask id="stroke0_0_207" fill="white">
+<path d="M0 0L5.23365 1.75198C10.1731 3.40548 15.5168 3.40549 20.4563 1.75198L25.6899 0V6.97951C17.1595 5.91739 8.53037 5.91739 0 6.97951V0Z"/>
+</mask>
+<path d="M0 0V6.97951C8.53037 5.91739 17.1595 5.91739 25.6899 6.97951V0L20.4563 1.75198C15.5168 3.40549 10.1731 3.40548 5.23365 1.75198L0 0Z" stroke-width="0.456709" stroke="#2D2D2D" mask="url(#stroke0_0_207)"/>
+</g>
+</svg>
