@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MlClientService } from '../ml/ml-client.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CoursesService, MAX_COURSES_PER_USER } from './courses.service.js';
 
@@ -16,13 +17,25 @@ describe('CoursesService', () => {
             update: vi.fn(),
             delete: vi.fn(),
         },
+        task: {
+            findMany: vi.fn(),
+            update: vi.fn(),
+        },
+    };
+
+    const mockMlClient = {
+        predictDuration: vi.fn(),
     };
 
     beforeEach(async () => {
         vi.clearAllMocks();
 
         const module: TestingModule = await Test.createTestingModule({
-            providers: [CoursesService, { provide: PrismaService, useValue: mockPrisma }],
+            providers: [
+                CoursesService,
+                { provide: PrismaService, useValue: mockPrisma },
+                { provide: MlClientService, useValue: mockMlClient },
+            ],
         }).compile();
 
         service = module.get<CoursesService>(CoursesService);
@@ -174,6 +187,106 @@ describe('CoursesService', () => {
                 confidence_level: 4,
             },
         });
+    });
+
+    it('harus menghitung ulang prediksi semua tugas aktif jika confidence_level berubah', async () => {
+        const predictedAt = new Date('2026-11-12T08:00:00.000Z');
+        mockPrisma.course.findUnique.mockResolvedValue({
+            id: 'course-uuid-1',
+            user_id: 'user-uuid-1',
+            confidence_level: 2,
+        });
+        mockPrisma.course.update.mockResolvedValue({
+            id: 'course-uuid-1',
+            name: 'Basis Data Lanjut',
+            confidence_level: 4,
+        });
+        mockPrisma.task.findMany.mockResolvedValue([
+            { id: 'task-uuid-1', task_type: 'laporan', task_size: 10 },
+            { id: 'task-uuid-2', task_type: 'coding', task_size: 6 },
+        ]);
+        mockMlClient.predictDuration
+            .mockResolvedValueOnce({
+                predictedInput: {
+                    task_id: 'task-uuid-1',
+                    user_id: 'user-uuid-1',
+                    features: { type: 'laporan', size: 10, course_mastery: 4 },
+                },
+                estimatedHours: 3.1,
+                predictedMinHours: 2.5,
+                predictedMaxHours: 4.0,
+                influencingFactors: ['Pemahaman mata kuliah baik'],
+                modelVersion: 'baseline-v0.1',
+                predictedAt,
+            })
+            .mockResolvedValueOnce({
+                predictedInput: {
+                    task_id: 'task-uuid-2',
+                    user_id: 'user-uuid-1',
+                    features: { type: 'coding', size: 6, course_mastery: 4 },
+                },
+                estimatedHours: 2.4,
+                predictedMinHours: 2.0,
+                predictedMaxHours: 3.0,
+                influencingFactors: ['Pemahaman mata kuliah baik'],
+                modelVersion: 'baseline-v0.1',
+                predictedAt,
+            });
+        mockPrisma.task.update.mockResolvedValue({});
+
+        const result = await service.update('user-uuid-1', 'course-uuid-1', {
+            name: 'Basis Data Lanjut',
+            confidence_level: 4,
+        });
+
+        expect(mockPrisma.task.findMany).toHaveBeenCalledWith({
+            where: {
+                course_id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                completion_status: { not: 'Selesai' },
+            },
+            select: {
+                id: true,
+                task_type: true,
+                task_size: true,
+            },
+        });
+        expect(mockMlClient.predictDuration).toHaveBeenCalledTimes(2);
+        expect(mockPrisma.task.update).toHaveBeenCalledTimes(2);
+        expect(mockPrisma.task.update).toHaveBeenNthCalledWith(1, {
+            where: { id: 'task-uuid-1' },
+            data: expect.objectContaining({
+                estimated_duration_hours: 3.1,
+                predicted_min_hours: 2.5,
+                predicted_max_hours: 4.0,
+                model_version: 'baseline-v0.1',
+                predicted_at: predictedAt,
+            }),
+        });
+        expect(result.statusCode).toBe(200);
+    });
+
+    it('tidak memanggil ML lagi jika confidence_level tidak berubah saat update course', async () => {
+        mockPrisma.course.findUnique.mockResolvedValue({
+            id: 'course-uuid-1',
+            user_id: 'user-uuid-1',
+            confidence_level: 3,
+        });
+        mockPrisma.course.update.mockResolvedValue({
+            id: 'course-uuid-1',
+            name: 'Basis Data Revisi Nama',
+            confidence_level: 3,
+        });
+
+        const result = await service.update('user-uuid-1', 'course-uuid-1', {
+            name: 'Basis Data Revisi Nama',
+            confidence_level: 3,
+        });
+
+        expect(mockPrisma.task.findMany).not.toHaveBeenCalled();
+        expect(mockMlClient.predictDuration).not.toHaveBeenCalled();
+        expect(mockPrisma.task.update).not.toHaveBeenCalled();
+        expect(result.statusCode).toBe(200);
     });
 
     it('harus melempar NotFoundException (404) jika mengubah course yang tidak ada', async () => {
