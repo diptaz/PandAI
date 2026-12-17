@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
-// TODO(KAN-58): Uncomment setelah ProfileCompletenessModule di-merge ke integration/pandai
-// import { ProfileCompletenessModule } from '../profile-completeness/profile-completeness.module.js';
+import { ProfileCompletenessModule } from '../profile-completeness/profile-completeness.module.js';
 import { TodayPriorityController } from './today-priority.controller.js';
 import { TodayPriorityService } from './today-priority.service.js';
 
@@ -10,7 +9,7 @@ import { TodayPriorityService } from './today-priority.service.js';
     imports: [
         PrismaModule,
         AuthModule,
-        // ProfileCompletenessModule,
+        ProfileCompletenessModule,
     ],
     controllers: [TodayPriorityController],
     providers: [TodayPriorityService],
