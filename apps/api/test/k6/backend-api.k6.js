@@ -11,14 +11,15 @@ const scenarios =
     ? {
         normal_to_peak_rps: {
           executor: 'ramping-arrival-rate',
-          startRate: 20,
+          // 1 iteration = 2 HTTP requests (/tasks/today + /tasks/list), so 10 -> 40 iter/s = 20 -> 80 RPS.
+          startRate: 10,
           timeUnit: '1s',
           preAllocatedVUs: 20,
           maxVUs: 100,
           stages: [
-            { duration: '15s', target: 20 },
-            { duration: '15s', target: 80 },
-            { duration: '20s', target: 80 },
+            { duration: '15s', target: 10 },
+            { duration: '15s', target: 40 },
+            { duration: '20s', target: 40 },
             { duration: '10s', target: 0 },
           ],
         },
@@ -32,7 +33,10 @@ const scenarios =
         },
       };
 
-const errorThreshold = MODE === 'rps' ? ['rate<0.005'] : ['rate==0'];
+const errorThreshold =
+  MODE === 'rps'
+    ? [{ threshold: 'rate<0.005', abortOnFail: true, delayAbortEval: '10s' }]
+    : ['rate==0'];
 
 export const options = {
   scenarios,
