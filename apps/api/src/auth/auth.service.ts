@@ -1,5 +1,5 @@
 import { Injectable, ConflictException, UnauthorizedException, BadRequestException } from '@nestjs/common';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -105,9 +105,11 @@ export class AuthService {
 
     const access_token = await this.jwtService.signAsync(accessPayload, {
       expiresIn: ACCESS_TOKEN_TTL,
+      jwtid: randomUUID(),
     });
     const refresh_token = await this.jwtService.signAsync(refreshPayload, {
       expiresIn: REFRESH_TOKEN_TTL,
+      jwtid: randomUUID(),
     });
 
     await this.prisma.user.update({
@@ -173,9 +175,11 @@ export class AuthService {
 
     const new_access_token = await this.jwtService.signAsync(newAccessPayload, {
       expiresIn: ACCESS_TOKEN_TTL,
+      jwtid: randomUUID(),
     });
     const new_refresh_token = await this.jwtService.signAsync(newRefreshPayload, {
       expiresIn: REFRESH_TOKEN_TTL,
+      jwtid: randomUUID(),
     });
 
     await this.prisma.user.update({

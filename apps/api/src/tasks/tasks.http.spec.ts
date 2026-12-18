@@ -76,7 +76,16 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
     describe('AuthGuard pada seluruh endpoint /tasks', () => {
         it('harus mengembalikan 401 jika header Authorization tidak disertakan', async () => {
             await request(app.getHttpServer()).post('/tasks/create').send(validTaskBody).expect(401);
+            await request(app.getHttpServer()).get('/tasks/list').expect(401);
+            await request(app.getHttpServer())
+                .put(`/tasks/${VALID_TASK_ID}`)
+                .send(validTaskBody)
+                .expect(401);
+            await request(app.getHttpServer()).delete(`/tasks/${VALID_TASK_ID}`).expect(401);
             expect(mockTasksService.create).not.toHaveBeenCalled();
+            expect(mockTasksService.findAll).not.toHaveBeenCalled();
+            expect(mockTasksService.update).not.toHaveBeenCalled();
+            expect(mockTasksService.remove).not.toHaveBeenCalled();
         });
 
         it('harus mengembalikan 401 jika refresh_token dipakai sebagai Bearer token', async () => {
@@ -150,6 +159,25 @@ describe('TasksController (HTTP, Validation & Guards)', () => {
                 .expect(400);
 
             expect(res.body.message).toEqual(['Parameter size harus berupa angka (integer)']);
+            expect(mockTasksService.create).not.toHaveBeenCalled();
+        });
+
+        it('harus mengembalikan 400 pada BVA size = 0 dan size = -5 (minimal 1)', async () => {
+            const resZero = await request(app.getHttpServer())
+                .post('/tasks/create')
+                .set('Authorization', `Bearer ${validAccessToken}`)
+                .send({ ...validTaskBody, size: 0 })
+                .expect(400);
+
+            expect(resZero.body.message).toEqual(['Parameter size minimal bernilai 1']);
+
+            const resNeg = await request(app.getHttpServer())
+                .post('/tasks/create')
+                .set('Authorization', `Bearer ${validAccessToken}`)
+                .send({ ...validTaskBody, size: -5 })
+                .expect(400);
+
+            expect(resNeg.body.message).toEqual(['Parameter size minimal bernilai 1']);
             expect(mockTasksService.create).not.toHaveBeenCalled();
         });
 

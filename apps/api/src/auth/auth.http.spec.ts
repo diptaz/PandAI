@@ -1,7 +1,8 @@
 import { INestApplication } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppValidationPipe } from '../common/pipes/app-validation.pipe.js';
@@ -36,6 +37,10 @@ describe('AuthController (HTTP & Guards)', () => {
       ],
       controllers: [AuthController],
       providers: [
+        {
+          provide: APP_GUARD,
+          useClass: ThrottlerGuard,
+        },
         AuthGuard,
         {
           provide: AuthService,

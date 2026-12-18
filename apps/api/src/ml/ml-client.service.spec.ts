@@ -104,5 +104,113 @@ describe('MlClientService', () => {
 
             expect(result).toBeNull();
         });
+
+        it('harus mengembalikan null tanpa memanggil HTTP jika ML_API_URL atau ML_API_KEY kosong', async () => {
+            process.env.ML_API_URL = '   ';
+
+            const resNoUrl = await service.predictDuration({
+                taskId: 'task-uuid-4',
+                userId: 'user-uuid-1',
+                taskType: 'laporan',
+                size: 5,
+                courseMastery: 3,
+            });
+            expect(resNoUrl).toBeNull();
+
+            process.env.ML_API_URL = 'http://ml-service:8000';
+            process.env.ML_API_KEY = '';
+
+            const resNoKey = await service.predictDuration({
+                taskId: 'task-uuid-5',
+                userId: 'user-uuid-1',
+                taskType: 'laporan',
+                size: 5,
+                courseMastery: 3,
+            });
+            expect(resNoKey).toBeNull();
+            expect(mockHttpService.post).not.toHaveBeenCalled();
+        });
+
+        it('harus mengembalikan null jika response ML malformed (angka atau rentang tidak valid)', async () => {
+            mockHttpService.post.mockReturnValue(
+                of({
+                    data: {
+                        estimated_duration_hours: 'bukan-angka',
+                        duration_range_hours: null,
+                    },
+                }),
+            );
+
+            const result = await service.predictDuration({
+                taskId: 'task-uuid-6',
+                userId: 'user-uuid-1',
+                taskType: 'presentasi',
+                size: 10,
+                courseMastery: 3,
+            });
+
+            expect(result).toBeNull();
+            expect(mockHttpService.get).not.toHaveBeenCalled();
+        });
+
+        it('harus langsung memakai model_version dari response dan menormalisasi factors non-array', async () => {
+            mockHttpService.post.mockReturnValue(
+                of({
+                    data: {
+                        estimated_duration_hours: 3.2,
+                        duration_range_hours: { min: 2.5, max: 4.0 },
+                        factors: null,
+                        model_version: 'v2-direct',
+                    },
+                }),
+            );
+
+            const result = await service.predictDuration({
+                taskId: 'task-uuid-7',
+                userId: 'user-uuid-1',
+                taskType: 'belajar',
+                size: 12,
+                courseMastery: 4,
+            });
+
+            expect(result?.modelVersion).toBe('v2-direct');
+            expect(result?.influencingFactors).toEqual([]);
+            expect(mockHttpService.get).not.toHaveBeenCalled();
+        });
+
+        it('harus tetap sukses dengan modelVersion null jika /ml/health gagal', async () => {
+            mockHttpService.post.mockReturnValue(
+                of({
+                    data: {
+                        estimated_duration_hours: 5.0,
+                        duration_range_hours: { min: 4.0, max: 6.0 },
+                        factors: ['Beban besar'],
+                    },
+                }),
+            );
+            mockHttpService.get.mockReturnValue(throwError(() => new Error('HEALTH_TIMEOUT')));
+
+            const result = await service.predictDuration({
+                taskId: 'task-uuid-8',
+                userId: 'user-uuid-1',
+                taskType: 'laporan',
+                size: 15,
+                courseMastery: 2,
+            });
+
+            expect(result?.estimatedHours).toBe(5.0);
+            expect(result?.modelVersion).toBeNull();
+        });
+    });
+
+    describe('getModelVersion', () => {
+        it('harus mengembalikan null tanpa memanggil /ml/health jika ML_API_URL kosong', async () => {
+            process.env.ML_API_URL = '';
+
+            const version = await service.getModelVersion();
+
+            expect(version).toBeNull();
+            expect(mockHttpService.get).not.toHaveBeenCalled();
+        });
     });
 });
