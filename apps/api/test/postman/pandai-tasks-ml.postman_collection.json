@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "c9d5f230-8e56-4d04-9f3c-5e0a4b31c027",
-    "name": "PandAI Backend - KAN-27 Tasks & ML Duration Prediction (Import & Drag ke 'backend')",
-    "description": "Koleksi Postman QA untuk modul Manajemen Tugas & Integrasi Prediksi Durasi ML (KAN-27 / US-5 / TC-05, TC-14, FR-PRD-01, FR-PRD-02, NFR-RES-01).\n\nStruktur 2 folder terpisah:\n1. 'tasks-ml' (35 request) -> Jalankan saat postgres-db, ml-service, dan backend SEMUA HIDUP.\n   Memverifikasi: /ml/health, CRUD tasks, integrasi live BE -> ML (regresi Blocker payload nested features & response estimated_duration_hours/factors), optimasi no-repredict saat hanya title/deadline berubah, re-predict monoton saat size naik, pengaruh course_mastery (1 vs 5), BVA/negative cases, IDOR 2 akun (403), token confusion (401), dan cleanup.\n2. 'tasks-ml-fault-injection' (7 request) -> Jalankan TERPISAH HANYA saat ml-service DIMATIKAN ('docker compose stop ml-service').\n   Memverifikasi FR-PRD-02 & NFR-RES-01: tugas tetap tersimpan (201, bukan 500) dan kolom prediksi ML terisi null secara aman.\n\nCatatan:\n- Memakai 'base_backend' (http://localhost:3000) dan 'base_ml' (http://localhost:8000) agar tidak bentrok dengan 'baseUrl' koleksi ML Service.\n- Request happy path memakai type 'Laporan' yang valid di BE & ML. Tambahkan skenario untuk kategori 5 final ('soal_latihan'/'belajar'/'praktikum') setelah pemetaan enum dikunci bersama tim ML.\n- Rate Limit Auth: 5 request / 15 menit per IP. Folder 'tasks-ml' memakai 2 register + 2 login; folder fault injection memakai 1 register + 1 login.",
+    "name": "PandAI Backend - KAN-27 & KAN-29 Tasks, ML Prediction & Daily Priority (Import & Drag ke 'backend')",
+    "description": "Koleksi Postman QA untuk modul Manajemen Tugas, Integrasi Prediksi Durasi ML, & Prioritas Harian (KAN-27, KAN-29 / US-5, US-6 / TC-05, TC-07, TC-14, FR-PRD-01..02, FR-PRI-01..02, NFR-RES-01).\n\nStruktur 2 folder terpisah:\n1. 'tasks-ml' (46 request) -> Jalankan saat postgres-db, ml-service, dan backend SEMUA HIDUP.\n   Memverifikasi: /ml/health, CRUD tasks, GET /tasks/list route precedence, integrasi live BE -> ML, no-repredict saat title/deadline saja berubah, monotonic re-predict saat size naik, perubahan course_mastery & auto-repredict lewat PUT /courses/:id, BVA/negative cases, IDOR 2 akun (403), token confusion (401), ranking GET /tasks/today (KAN-29), dan cleanup cascade.\n2. 'tasks-ml-fault-injection' (9 request) -> Jalankan TERPISAH HANYA saat ml-service DIMATIKAN ('docker compose stop ml-service').\n   Memverifikasi FR-PRD-02 & NFR-RES-01: POST /tasks/create tetap 201 (kolom ML null), PUT /courses/:id tetap 200, dan GET /tasks/today tetap 200 dengan reason \"estimasi belum tersedia\".\n\nCatatan:\n- Memakai 'base_backend' (http://localhost:3000) dan 'base_ml' (http://localhost:8000) agar selaras dengan pandai-local.postman_environment.json.\n- Rate Limit Auth: 5 request / 15 menit per IP. Folder tasks-ml memakai 2 register + 2 login; folder fault injection memakai 1 register + 1 login.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -90,6 +90,31 @@
       "key": "fiTaskId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "masteryHighEstimatedHours",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "overdueTaskId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "urgentTaskId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "overdueDeadlineIso",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "urgentDeadlineIso",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -149,8 +174,13 @@
                 "header": [],
                 "url": {
                   "raw": "{{base_ml}}/ml/health",
-                  "host": ["{{base_ml}}"],
-                  "path": ["ml", "health"]
+                  "host": [
+                    "{{base_ml}}"
+                  ],
+                  "path": [
+                    "ml",
+                    "health"
+                  ]
                 }
               },
               "response": []
@@ -203,8 +233,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/auth/register",
-                  "host": ["{{base_backend}}"],
-                  "path": ["auth", "register"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
                 }
               },
               "response": []
@@ -242,8 +277,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/auth/login",
-                  "host": ["{{base_backend}}"],
-                  "path": ["auth", "login"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
                 }
               },
               "response": []
@@ -286,8 +326,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/courses/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["courses", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "courses",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -330,8 +375,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/courses/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["courses", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "courses",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -365,8 +415,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/auth/register",
-                  "host": ["{{base_backend}}"],
-                  "path": ["auth", "register"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "register"
+                  ]
                 }
               },
               "response": []
@@ -403,8 +458,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/auth/login",
-                  "host": ["{{base_backend}}"],
-                  "path": ["auth", "login"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "auth",
+                    "login"
+                  ]
                 }
               },
               "response": []
@@ -452,8 +512,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -506,8 +571,56 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "09b. Get Tasks List - Verifikasi Route Precedence & Kontrak (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /tasks/list mengembalikan 200 (tidak tertangkap sebagai :task_id)', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.tasks).to.be.an('array');",
+                      "    const taskId = pm.collectionVariables.get('taskId');",
+                      "    const found = json.tasks.find((t) => t.task_id === taskId);",
+                      "    pm.expect(found, 'Task yang baru dibuat harus muncul di /tasks/list').to.be.an('object');",
+                      "    pm.expect(found.course_name).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(found.estimated_duration_hours).to.be.a('number').and.be.above(0);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/list",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "list"
+                  ]
                 }
               },
               "response": []
@@ -555,8 +668,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -590,8 +708,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -638,8 +761,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -676,8 +804,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -715,8 +848,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -729,6 +867,7 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
+                      "const __t15 = pm.response.json()?.task; if (__t15 && typeof __t15.estimated_duration_hours === 'number') { pm.collectionVariables.set('masteryHighEstimatedHours', String(__t15.estimated_duration_hours)); }",
                       "pm.test('Dengan size sama (10), course mastery 5 menghasilkan estimasi lebih cepat daripada mastery 1', function () {",
                       "    pm.response.to.have.status(200);",
                       "    const t = pm.response.json().task;",
@@ -750,8 +889,142 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "15b. Update Course Mastery (5 -> 1) Memicu Auto-Repredict Tugas Aktif (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT /courses/:id berhasil (200) dan confidence_level berubah ke 1', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().course.confidence_level).to.eql(1);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseA2Id}}",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "courses",
+                    "{{courseA2Id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Pemrograman Web\",\n  \"confidence_level\": 1\n}"
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "15c. Get Task Detail - Verifikasi Auto-Repredict Pasca Update Course (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Estimasi durasi task naik otomatis setelah course mastery turun 5 -> 1', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const estAfter = pm.response.json().task.estimated_duration_hours;",
+                      "    const estMastery5 = Number(pm.collectionVariables.get('masteryHighEstimatedHours'));",
+                      "    pm.expect(estAfter).to.be.a('number').and.be.above(estMastery5);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/{{taskId}}",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "15d. Restore Course A2 Mastery (1 -> 5) untuk Uji Priority Score (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Restore confidence_level Course A2 ke 5 berhasil (200)', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().course.confidence_level).to.eql(5);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseA2Id}}",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "courses",
+                    "{{courseA2Id}}"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Pemrograman Web\",\n  \"confidence_level\": 5\n}"
                 }
               },
               "response": []
@@ -795,8 +1068,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -835,8 +1113,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -875,8 +1158,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -914,8 +1202,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -954,8 +1247,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -994,8 +1292,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -1034,8 +1337,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -1074,8 +1382,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -1114,8 +1427,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -1145,8 +1463,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/bukan-uuid",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "bukan-uuid"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "bukan-uuid"
+                  ]
                 }
               },
               "response": []
@@ -1185,8 +1508,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -1216,8 +1544,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -1255,8 +1588,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/create",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "create"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
                 }
               },
               "response": []
@@ -1286,8 +1624,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -1325,8 +1668,13 @@
                 },
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -1356,8 +1704,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -1365,7 +1718,294 @@
           ]
         },
         {
-          "name": "04 - Cleanup & Verify Delete (P1)",
+          "name": "04 - Daily Priority Score GET /tasks/today (KAN-29, TC-07, FR-PRI-01..02)",
+          "item": [
+            {
+              "name": "32. Security - GET /tasks/today Tanpa Authorization Header (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /tasks/today tanpa token ditolak 401', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/today",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "today"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "33. Security - GET /tasks/today Dengan Refresh Token Ditolak (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Refresh token ditolak sebagai Bearer pada GET /tasks/today (401)', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userARefreshToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/today",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "today"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "34. Setup KAN-29 - Create Task Overdue 2 Hari (201)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const d = new Date(Date.now() - 48 * 3600 * 1000).toISOString();",
+                      "pm.collectionVariables.set('overdueDeadlineIso', d);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.task_id) pm.collectionVariables.set('overdueTaskId', json.task_id);",
+                      "pm.test('Task overdue berhasil dibuat (201)', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    pm.expect(json.task_id).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Tugas Overdue 2 Hari (KAN-29)\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"laporan\",\n  \"deadline\": \"{{overdueDeadlineIso}}\",\n  \"size\": 10\n}"
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "35. Setup KAN-29 - Create Task Urgent H+2 Jam (201)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const d = new Date(Date.now() + 2 * 3600 * 1000).toISOString();",
+                      "pm.collectionVariables.set('urgentDeadlineIso', d);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.task_id) pm.collectionVariables.set('urgentTaskId', json.task_id);",
+                      "pm.test('Task urgent non-overdue berhasil dibuat (201)', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    pm.expect(json.task_id).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/create",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "create"
+                  ]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"title\": \"Tugas Urgent 2 Jam (KAN-29)\",\n  \"course_id\": \"{{courseA1Id}}\",\n  \"type\": \"coding\",\n  \"deadline\": \"{{urgentDeadlineIso}}\",\n  \"size\": 5\n}"
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "36. Get Today Priority Tasks - Verifikasi Ranking, Kontrak 6 Field & Reason (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /tasks/today mengembalikan 200 dengan maksimal 7 tugas & 6 field kontrak persis', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const tasks = pm.response.json().tasks;",
+                      "    pm.expect(tasks).to.be.an('array').and.have.lengthOf.at.least(2);",
+                      "    pm.expect(tasks.length).to.be.at.most(7);",
+                      "    const expectedKeys = ['course_name', 'deadline', 'priority_score', 'reason', 'task_id', 'title'];",
+                      "    for (const item of tasks) {",
+                      "        pm.expect(Object.keys(item).sort()).to.eql(expectedKeys);",
+                      "    }",
+                      "    for (let i = 1; i < tasks.length; i++) {",
+                      "        pm.expect(tasks[i - 1].priority_score).to.be.at.least(tasks[i].priority_score);",
+                      "    }",
+                      "});",
+                      "pm.test('Task overdue (91..100) mengungguli task non-overdue (<=90) dengan reason ML live & pemahaman rendah', function () {",
+                      "    const tasks = pm.response.json().tasks;",
+                      "    const overdueId = pm.collectionVariables.get('overdueTaskId');",
+                      "    const urgentId = pm.collectionVariables.get('urgentTaskId');",
+                      "    const overdueItem = tasks.find((t) => t.task_id === overdueId);",
+                      "    const urgentItem = tasks.find((t) => t.task_id === urgentId);",
+                      "    pm.expect(overdueItem, 'Task overdue harus masuk top 7').to.be.an('object');",
+                      "    pm.expect(urgentItem, 'Task urgent H+2 jam harus masuk top 7').to.be.an('object');",
+                      "    pm.expect(tasks[0].priority_score).to.be.within(91, 100);",
+                      "    pm.expect(overdueItem.priority_score).to.be.within(91, 100);",
+                      "    pm.expect(overdueItem.priority_score).to.be.above(urgentItem.priority_score);",
+                      "    pm.expect(overdueItem.reason).to.include('Melewati deadline 2 hari');",
+                      "    pm.expect(overdueItem.reason).to.include('pemahaman rendah');",
+                      "    pm.expect(overdueItem.reason).to.not.include('estimasi belum tersedia');",
+                      "    pm.expect(urgentItem.priority_score).to.be.at.most(90);",
+                      "    pm.expect(urgentItem.reason).to.include('Deadline 2 jam');",
+                      "    pm.expect(urgentItem.reason).to.include('pemahaman rendah');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/today",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "today"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "37. Isolasi Multi-User - GET /tasks/today User B Kosong (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak melihat tugas milik User A di GET /tasks/today', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().tasks).to.eql([]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/today",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "today"
+                  ]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "05 - Cleanup & Verify Delete (P1)",
           "item": [
             {
               "name": "32. Cleanup - Delete Task User A (200)",
@@ -1393,8 +2033,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -1424,8 +2069,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/tasks/{{taskId}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["tasks", "{{taskId}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "{{taskId}}"
+                  ]
                 }
               },
               "response": []
@@ -1455,8 +2105,13 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/courses/{{courseA1Id}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["courses", "{{courseA1Id}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "courses",
+                    "{{courseA1Id}}"
+                  ]
                 }
               },
               "response": []
@@ -1486,8 +2141,50 @@
                 ],
                 "url": {
                   "raw": "{{base_backend}}/courses/{{courseA2Id}}",
-                  "host": ["{{base_backend}}"],
-                  "path": ["courses", "{{courseA2Id}}"]
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "courses",
+                    "{{courseA2Id}}"
+                  ]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "38. Verify Cascade - GET /tasks/today Kembali Kosong Setelah Hapus Courses (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Setelah course dihapus (cascade), GET /tasks/today kembali []', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().tasks).to.eql([]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/tasks/today",
+                  "host": [
+                    "{{base_backend}}"
+                  ],
+                  "path": [
+                    "tasks",
+                    "today"
+                  ]
                 }
               },
               "response": []
@@ -1562,8 +2259,13 @@
             },
             "url": {
               "raw": "{{base_backend}}/auth/register",
-              "host": ["{{base_backend}}"],
-              "path": ["auth", "register"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
             }
           },
           "response": []
@@ -1599,8 +2301,13 @@
             },
             "url": {
               "raw": "{{base_backend}}/auth/login",
-              "host": ["{{base_backend}}"],
-              "path": ["auth", "login"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
             }
           },
           "response": []
@@ -1642,8 +2349,13 @@
             },
             "url": {
               "raw": "{{base_backend}}/courses/create",
-              "host": ["{{base_backend}}"],
-              "path": ["courses", "create"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "courses",
+                "create"
+              ]
             }
           },
           "response": []
@@ -1687,8 +2399,13 @@
             },
             "url": {
               "raw": "{{base_backend}}/tasks/create",
-              "host": ["{{base_backend}}"],
-              "path": ["tasks", "create"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "tasks",
+                "create"
+              ]
             }
           },
           "response": []
@@ -1725,14 +2442,106 @@
             ],
             "url": {
               "raw": "{{base_backend}}/tasks/{{fiTaskId}}",
-              "host": ["{{base_backend}}"],
-              "path": ["tasks", "{{fiTaskId}}"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "tasks",
+                "{{fiTaskId}}"
+              ]
             }
           },
           "response": []
         },
         {
-          "name": "06. Cleanup - Delete Task Fault Injection (200)",
+          "name": "06. Update Course Saat ml-service Mati (Expect 200, NOT 500 - NFR-RES-01)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('PUT /courses/:id tetap 200 OK saat ml-service mati (0% HTTP 500)', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().course.confidence_level).to.eql(2);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_backend}}/courses/{{fiCourseId}}",
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "courses",
+                "{{fiCourseId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Sistem Operasi\",\n  \"confidence_level\": 2\n}"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "07. Get Today Priority Saat ml-service Mati - Fallback Reason (200 - FR-PRD-02 & KAN-29)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('GET /tasks/today tetap 200 dengan fallback reason \"estimasi belum tersedia\"', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "    const tasks = pm.response.json().tasks;",
+                  "    const fiTaskId = pm.collectionVariables.get('fiTaskId');",
+                  "    const item = tasks.find((t) => t.task_id === fiTaskId);",
+                  "    pm.expect(item, 'Task tanpa estimasi ML tetap masuk priority list').to.be.an('object');",
+                  "    pm.expect(item.reason).to.include('estimasi belum tersedia');",
+                  "    pm.expect(item.reason).to.include('pemahaman rendah');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{fiToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_backend}}/tasks/today",
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "tasks",
+                "today"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "08. Cleanup - Delete Task Fault Injection (200)",
           "event": [
             {
               "listen": "test",
@@ -1756,14 +2565,19 @@
             ],
             "url": {
               "raw": "{{base_backend}}/tasks/{{fiTaskId}}",
-              "host": ["{{base_backend}}"],
-              "path": ["tasks", "{{fiTaskId}}"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "tasks",
+                "{{fiTaskId}}"
+              ]
             }
           },
           "response": []
         },
         {
-          "name": "07. Cleanup - Delete Course Fault Injection (200)",
+          "name": "09. Cleanup - Delete Course Fault Injection (200)",
           "event": [
             {
               "listen": "test",
@@ -1787,8 +2601,13 @@
             ],
             "url": {
               "raw": "{{base_backend}}/courses/{{fiCourseId}}",
-              "host": ["{{base_backend}}"],
-              "path": ["courses", "{{fiCourseId}}"]
+              "host": [
+                "{{base_backend}}"
+              ],
+              "path": [
+                "courses",
+                "{{fiCourseId}}"
+              ]
             }
           },
           "response": []
