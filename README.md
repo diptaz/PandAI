@@ -109,6 +109,7 @@ PandAI/
 │   ├── api/
 │   └── mobile/
 ├── datasheet/
+├── docs/
 ├── machine-learning/
 ├── ml-service/
 ├── .env.example
