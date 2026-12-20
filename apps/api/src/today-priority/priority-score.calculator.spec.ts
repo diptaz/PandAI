@@ -182,4 +182,86 @@ describe('priority-score.calculator', () => {
 
         expect([later, earlier].sort(comparePrioritizedTasks)[0].item.task_id).toBe('a');
     });
+
+    it('harus memformat reason overdue 1..23.9 jam dengan tepat (jam dan pembulatan 1 hari)', () => {
+        const overdue5h = calculateTaskPriority(
+            makeTask({
+                deadline: new Date(NOW.getTime() - 5 * 60 * 60 * 1000),
+                course: { name: 'Database', confidence_level: 3 },
+            }),
+            NOW,
+        );
+        expect(overdue5h.item.reason).toBe('Melewati deadline 5 jam, estimasi 4.4 jam');
+
+        const overdueNearlyDay = calculateTaskPriority(
+            makeTask({
+                deadline: new Date(NOW.getTime() - 23.5 * 60 * 60 * 1000),
+                course: { name: 'Database', confidence_level: 3 },
+            }),
+            NOW,
+        );
+        expect(overdueNearlyDay.item.reason).toBe('Melewati deadline 1 hari, estimasi 4.4 jam');
+    });
+
+    it('harus memformat reason non-overdue kurang dari 1 jam dan menangani type/durasi invalid', () => {
+        const underOneHour = calculateTaskPriority(
+            makeTask({
+                task_type: 'tipe-tidak-dikenal',
+                task_size: 0,
+                estimated_duration_hours: -2,
+                deadline: new Date(NOW.getTime() + 30 * 60 * 1000),
+                course: { name: 'Umum', confidence_level: 4 },
+            }),
+            NOW,
+        );
+
+        expect(underOneHour.item.reason).toBe(
+            'Deadline kurang dari 1 jam, estimasi belum tersedia',
+        );
+        expect(underOneHour.sort_duration_hours).toBe(0);
+    });
+
+    it('harus memprioritaskan durasi estimasi lebih besar lalu urutan judul alfabetis saat tie-break', () => {
+        const deadlineMs = NOW.getTime() + 3600 * 1000;
+        const shorterDuration = {
+            item: {
+                task_id: 'short',
+                title: 'Alpha',
+                course_name: 'DB',
+                deadline: new Date(deadlineMs).toISOString(),
+                priority_score: 70,
+                reason: 'Deadline 1 jam, estimasi 2 jam',
+            },
+            deadline_ms: deadlineMs,
+            sort_duration_hours: 2,
+        };
+        const longerDuration = {
+            item: {
+                task_id: 'long',
+                title: 'Zeta',
+                course_name: 'DB',
+                deadline: new Date(deadlineMs).toISOString(),
+                priority_score: 70,
+                reason: 'Deadline 1 jam, estimasi 6 jam',
+            },
+            deadline_ms: deadlineMs,
+            sort_duration_hours: 6,
+        };
+
+        // Tie-breaker #2: durasi estimasi lebih besar didahulukan
+        expect([shorterDuration, longerDuration].sort(comparePrioritizedTasks)[0].item.task_id).toBe(
+            'long',
+        );
+
+        // Tie-breaker #3: skor, deadline, & durasi sama -> judul alfabetis (A sebelum B)
+        const titleB = {
+            ...shorterDuration,
+            item: { ...shorterDuration.item, task_id: 'b', title: 'Basis Data' },
+        };
+        const titleA = {
+            ...shorterDuration,
+            item: { ...shorterDuration.item, task_id: 'a', title: 'Algoritma' },
+        };
+        expect([titleB, titleA].sort(comparePrioritizedTasks)[0].item.task_id).toBe('a');
+    });
 });
