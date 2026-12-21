@@ -9,12 +9,24 @@ import { CoursesModule } from './courses/courses.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProfileCompletenessModule } from './profile-completeness/profile-completeness.module.js';
 import { RoutinesModule } from './routines/routines.module.js';
+import { SchedulesModule } from './schedules/schedules.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
 import { TodayPriorityModule } from './today-priority/today-priority.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [PrismaModule, AuthModule, ThrottlerModule.forRoot(APP_THROTTLER_OPTIONS), UsersModule, RoutinesModule, CoursesModule, TodayPriorityModule, TasksModule, ProfileCompletenessModule],
+  imports: [
+    PrismaModule,
+    AuthModule,
+    ThrottlerModule.forRoot(APP_THROTTLER_OPTIONS),
+    UsersModule,
+    RoutinesModule,
+    CoursesModule,
+    TodayPriorityModule,
+    TasksModule,
+    ProfileCompletenessModule,
+    SchedulesModule,
+  ],
   controllers: [AppController],
   providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
