@@ -138,12 +138,12 @@ describe('AuthService', () => {
       expect(mockJwtService.signAsync).toHaveBeenNthCalledWith(
         1,
         { sub: 'user-uuid-1', email: 'budi@example.com', type: 'access' },
-        { expiresIn: ACCESS_TOKEN_TTL },
+        { expiresIn: ACCESS_TOKEN_TTL, jwtid: expect.any(String) },
       );
       expect(mockJwtService.signAsync).toHaveBeenNthCalledWith(
         2,
         { sub: 'user-uuid-1', email: 'budi@example.com', type: 'refresh' },
-        { expiresIn: REFRESH_TOKEN_TTL },
+        { expiresIn: REFRESH_TOKEN_TTL, jwtid: expect.any(String) },
       );
       expect(mockPrisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-uuid-1' },
@@ -211,12 +211,12 @@ describe('AuthService', () => {
       expect(mockJwtService.signAsync).toHaveBeenNthCalledWith(
         1,
         { sub: 'user-uuid-1', email: 'budi@example.com', type: 'access' },
-        { expiresIn: ACCESS_TOKEN_TTL },
+        { expiresIn: ACCESS_TOKEN_TTL, jwtid: expect.any(String) },
       );
       expect(mockJwtService.signAsync).toHaveBeenNthCalledWith(
         2,
         { sub: 'user-uuid-1', email: 'budi@example.com', type: 'refresh' },
-        { expiresIn: REFRESH_TOKEN_TTL },
+        { expiresIn: REFRESH_TOKEN_TTL, jwtid: expect.any(String) },
       );
       expect(mockPrisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-uuid-1' },
@@ -288,6 +288,44 @@ describe('AuthService', () => {
       await expect(service.refresh({ refresh_token: 'valid-token' })).rejects.toThrow(
         'DB connection lost',
       );
+    });
+
+    it('harus menerbitkan refresh_token baru yang berbeda walau dipanggil pada detik yang sama (regresi jti)', async () => {
+      const realJwtService = new JwtService({ secret: 'same-second-regression-secret' });
+      const realAuthService = new AuthService(
+        mockPrisma as unknown as PrismaService,
+        realJwtService,
+      );
+      const passwordHash = await bcrypt.hash('securepassword123!', 10);
+
+      let storedRefreshHash: string | null = null;
+      mockPrisma.user.findUnique.mockImplementation(async () => ({
+        id: 'user-uuid-1',
+        name: 'Budi',
+        email: 'budi@example.com',
+        password_hash: passwordHash,
+        refresh_token: storedRefreshHash,
+      }));
+      mockPrisma.user.update.mockImplementation(
+        async ({ data }: { data: { refresh_token: string } }) => {
+          storedRefreshHash = data.refresh_token;
+          return {};
+        },
+      );
+
+      const loggedIn = await realAuthService.login({
+        email: 'budi@example.com',
+        password: 'securepassword123!',
+      });
+      const rotated = await realAuthService.refresh({
+        refresh_token: loggedIn.refresh_token,
+      });
+
+      expect(rotated.refresh_token).not.toBe(loggedIn.refresh_token);
+      expect(rotated.access_token).not.toBe(loggedIn.access_token);
+      await expect(
+        realAuthService.refresh({ refresh_token: loggedIn.refresh_token }),
+      ).rejects.toThrow(UnauthorizedException);
     });
   });
 

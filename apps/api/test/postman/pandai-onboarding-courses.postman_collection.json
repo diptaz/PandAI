@@ -1,0 +1,1827 @@
+{
+  "info": {
+    "_postman_id": "b8c4e120-7d45-4c93-8e2b-4d9f3a20b022",
+    "name": "PandAI Backend - KAN-22 Onboarding, Routines & Courses (Import & Drag ke 'backend')",
+    "description": "Koleksi Postman QA untuk modul Profil/Preferences, Agenda Rutin, dan Mata Kuliah (KAN-22 / US-4 / TC-04 & TC-14).\n\nCakupan pengujian:\n- Preferences (/users/preferences): status awal 404, sync onboarding_status (false -> true), validasi nested DTO (regresi Blocker #1), overlap lintas tengah malam, read-back timezone @db.Time(6), update PUT.\n- Routines (/users/routines): CRUD lengkap, validasi day_of_week & format HH:mm, boundary end_time <= start_time, validasi UUID, dan IDOR cross-user (403).\n- Courses (/courses): CRUD lengkap, urutan route /list vs /:course_id, BVA confidence_level [1..5] (0, 6, 3.5), batas maksimal 20 mata kuliah (ke-21 ditolak 400 + cleanup otomatis), dan IDOR cross-user (403).\n- Security: token-type confusion (refresh_token ditolak 401) dan missing Authorization header (401).\n\nCara pakai:\n1. Jalankan PostgreSQL dan Backend NestJS (default http://localhost:3000).\n2. Import file ini ke Postman (bisa dijalankan langsung atau drag folder 'onboarding-courses' ke koleksi 'backend').\n3. Jalankan folder 'onboarding-courses' lewat Collection Runner.\n\nCatatan Rate Limit: Setup memakai 2x /auth/register dan 2x /auth/login (total 2 akun: User A & User B). Karena limit auth adalah 5 request / 15 menit per IP, jika menjalankan ulang lebih dari 2 kali dalam 15 menit, restart backend atau tunggu window throttle berakhir.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_backend",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "testPassword",
+      "value": "SecurePass123!",
+      "type": "string"
+    },
+    {
+      "key": "userAEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userBEmail",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userAToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userARefreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userBToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "routineId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "courseId",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "onboarding-courses",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('base_backend')) {",
+              "    pm.collectionVariables.set('base_backend', 'http://localhost:3000');",
+              "}",
+              "if (!pm.collectionVariables.get('testPassword')) {",
+              "    pm.collectionVariables.set('testPassword', 'SecurePass123!');",
+              "}",
+              "['userAEmail', 'userBEmail', 'userAToken', 'userARefreshToken', 'userBToken', 'routineId', 'courseId'].forEach((k) => {",
+              "    if (!pm.collectionVariables.has(k)) {",
+              "        pm.collectionVariables.set(k, '');",
+              "    }",
+              "});"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "00 - Setup Akun A & Akun B (P0)",
+          "item": [
+            {
+              "name": "01. Setup - Register User A (201)",
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const ts = Date.now();",
+                      "pm.collectionVariables.set('userAEmail', `qa.kan22.a.${ts}@example.com`);",
+                      "pm.collectionVariables.set('userBEmail', `qa.kan22.b.${ts}@example.com`);",
+                      "pm.collectionVariables.set('userAToken', '');",
+                      "pm.collectionVariables.set('userARefreshToken', '');",
+                      "pm.collectionVariables.set('userBToken', '');",
+                      "pm.collectionVariables.set('routineId', '');",
+                      "pm.collectionVariables.set('courseId', '');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Register User A mengembalikan 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.user.user_id).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA Onboarding User A\",\n  \"email\": \"{{userAEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/register",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "register"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "02. Setup - Login User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.access_token) pm.collectionVariables.set('userAToken', json.access_token);",
+                      "if (json && json.refresh_token) pm.collectionVariables.set('userARefreshToken', json.refresh_token);",
+                      "pm.test('Login User A mengembalikan 200 OK dan token valid', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(json.access_token).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.refresh_token).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{userAEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/login",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "login"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "03. Setup - Register User B untuk Uji IDOR (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Register User B mengembalikan 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA IDOR User B\",\n  \"email\": \"{{userBEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/register",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "register"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "04. Setup - Login User B untuk Uji IDOR (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.access_token) pm.collectionVariables.set('userBToken', json.access_token);",
+                      "pm.test('Login User B mengembalikan 200 OK dan access_token', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(json.access_token).to.be.a('string').and.not.be.empty;",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{userBEmail}}\",\n  \"password\": \"{{testPassword}}\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/auth/login",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "login"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "01 - Modul Preferences & Onboarding (TC-04, P0)",
+          "item": [
+            {
+              "name": "05. Profile Awal - onboarding_status Harus false (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('onboarding_status bernilai false sebelum POST /users/preferences', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.onboarding_status).to.eql(false);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/auth/profile",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "profile"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "06. Get Preferences Sebelum Onboarding (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Mengembalikan 404 Not Found sebelum preferensi dibuat', function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "07. Update Preferences Sebelum Onboarding (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT sebelum onboarding harus ditolak 404 Not Found', function () {",
+                      "    pm.response.to.have.status(404);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.message).to.include('onboarding');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"22:00\", \"end\": \"04:30\" },\n  \"productive_hours\": { \"start\": \"09:00\", \"end\": \"21:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "08. Create Preferences - Negative Nested Missing 'end' (400, NOT 500 — Regresi Blocker #1)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh meledak 500 Internal Server Error', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "});",
+                      "pm.test('Field nested sleep_hours.end yang hilang harus ditolak 400 Bad Request', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"23:00\" },\n  \"productive_hours\": { \"start\": \"08:00\", \"end\": \"20:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "09. Create Preferences - Negative Jam 1 Digit '8:00' (400, NOT 500 — Regresi Blocker #1)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh meledak 500 (Invalid Date) atau lolos 201', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"8:00\", \"end\": \"10:00\" },\n  \"productive_hours\": { \"start\": \"12:00\", \"end\": \"20:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "10. Create Preferences - Negative Jam Mulai == Jam Selesai (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh 500 dan mengembalikan 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"23:00\", \"end\": \"23:00\" },\n  \"productive_hours\": { \"start\": \"08:00\", \"end\": \"20:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "11. Create Preferences - Negative Overlap Lintas Tengah Malam (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Overlap tidur 23:00-05:00 vs produktif 04:00-20:00 ditolak 400', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "    const bodyStr = JSON.stringify(pm.response.json());",
+                      "    pm.expect(bodyStr).to.include('tumpang tindih');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"23:00\", \"end\": \"05:00\" },\n  \"productive_hours\": { \"start\": \"04:00\", \"end\": \"20:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "12. Create Preferences - Happy Path Lintas Tengah Malam (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test('Response body sesuai api-contract.md', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(201);",
+                      "    pm.expect(json.message).to.eql('Preferensi berhasil disimpan');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"23:00\", \"end\": \"05:00\" },\n  \"productive_hours\": { \"start\": \"08:00\", \"end\": \"20:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "13. Get Preferences - Read-Back & Cek Akurasi Timezone DB (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status code adalah 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.test('Nilai jam tidur & produktif tersimpan presisi tanpa geser timezone', function () {",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.sleep_hours).to.eql({ start: '23:00', end: '05:00' });",
+                      "    pm.expect(json.productive_hours).to.eql({ start: '08:00', end: '20:00' });",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "14. Profile Setelah Onboarding - onboarding_status Harus true (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /auth/profile otomatis mengubah onboarding_status menjadi true', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.onboarding_status).to.eql(true);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/auth/profile",
+                  "host": ["{{base_backend}}"],
+                  "path": ["auth", "profile"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "15. Update Preferences - Happy Path (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT /users/preferences mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.message).to.eql('Preferensi berhasil diperbarui');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"sleep_hours\": { \"start\": \"22:00\", \"end\": \"04:30\" },\n  \"productive_hours\": { \"start\": \"09:00\", \"end\": \"21:00\" }\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "16. Get Preferences - Read-Back Setelah Update (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Nilai preferensi terbaru ter-persist di database', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.sleep_hours).to.eql({ start: '22:00', end: '04:30' });",
+                      "    pm.expect(json.productive_hours).to.eql({ start: '09:00', end: '21:00' });",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "02 - Modul Agenda Rutin /users/routines (TC-04 & TC-14, P0/P1)",
+          "item": [
+            {
+              "name": "17. Create Routine - Negative day_of_week Invalid 'Jumat' (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Tidak boleh 500 dan menolak day_of_week di luar enum Inggris (400)', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"Rapat Organisasi\",\n  \"day_of_week\": \"Jumat\",\n  \"start_time\": \"16:00\",\n  \"end_time\": \"18:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "18. Create Routine - Boundary end_time == start_time (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('end_time == start_time harus ditolak 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"Rapat Singkat\",\n  \"day_of_week\": \"Monday\",\n  \"start_time\": \"16:00\",\n  \"end_time\": \"16:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "19. Create Routine - Negative Format Jam '25:99' (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Format jam invalid ditolak 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"Rapat\",\n  \"day_of_week\": \"Monday\",\n  \"start_time\": \"25:99\",\n  \"end_time\": \"18:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "20. Create Routine - Happy Path (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.routine && json.routine.schedule_id) {",
+                      "    pm.collectionVariables.set('routineId', json.routine.schedule_id);",
+                      "}",
+                      "pm.test('Status code adalah 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "});",
+                      "pm.test('Response routine sesuai kontrak', function () {",
+                      "    pm.expect(json.statusCode).to.eql(201);",
+                      "    pm.expect(json.message).to.eql('Agenda rutin berhasil ditambahkan');",
+                      "    pm.expect(json.routine.schedule_id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.routine.activity_name).to.eql('Rapat Organisasi');",
+                      "    pm.expect(json.routine.day_of_week).to.eql('Friday');",
+                      "    pm.expect(json.routine.start_time).to.eql('16:00');",
+                      "    pm.expect(json.routine.end_time).to.eql('18:00');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"  Rapat Organisasi  \",\n  \"day_of_week\": \"Friday\",\n  \"start_time\": \"16:00\",\n  \"end_time\": \"18:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "21. List Routines - Read-Back User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /users/routines mengembalikan 200 dan memuat routine yang baru dibuat', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.statusCode).to.eql(200);",
+                      "    pm.expect(json.routines).to.be.an('array');",
+                      "    const found = json.routines.find((r) => r.schedule_id === pm.collectionVariables.get('routineId'));",
+                      "    pm.expect(found).to.be.an('object');",
+                      "    pm.expect(found.start_time).to.eql('16:00');",
+                      "    pm.expect(found.end_time).to.eql('18:00');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/routines",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "22. Update Routine - Negative Non-UUID schedule_id (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('schedule_id bukan UUID ditolak 400 oleh ParseUUIDPipe', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"Asisten Lab\",\n  \"day_of_week\": \"Wednesday\",\n  \"start_time\": \"13:00\",\n  \"end_time\": \"15:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines/bukan-uuid",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines", "bukan-uuid"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "23. Update Routine - Happy Path User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT /users/routines/:schedule_id mengembalikan 200 dan data terbaru', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.message).to.eql('Agenda rutin berhasil diperbarui');",
+                      "    pm.expect(json.routine.activity_name).to.eql('Asisten Lab');",
+                      "    pm.expect(json.routine.day_of_week).to.eql('Wednesday');",
+                      "    pm.expect(json.routine.start_time).to.eql('13:00');",
+                      "    pm.expect(json.routine.end_time).to.eql('15:00');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"Asisten Lab\",\n  \"day_of_week\": \"Wednesday\",\n  \"start_time\": \"13:00\",\n  \"end_time\": \"15:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines/{{routineId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines", "{{routineId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "24. Update Routine - IDOR Cross-User B (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh mengubah agenda rutin milik User A (403 Forbidden)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"activity_name\": \"Dibajak User B\",\n  \"day_of_week\": \"Tuesday\",\n  \"start_time\": \"10:00\",\n  \"end_time\": \"11:00\"\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/users/routines/{{routineId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines", "{{routineId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "25. Delete Routine - IDOR Cross-User B (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh menghapus agenda rutin milik User A (403 Forbidden)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/routines/{{routineId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines", "{{routineId}}"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "03 - Modul Mata Kuliah /courses (TC-04 & TC-14, P0/P1)",
+          "item": [
+            {
+              "name": "26. Create Course - BVA confidence_level = 0 (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('confidence_level = 0 ditolak 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Database\",\n  \"confidence_level\": 0\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "27. Create Course - BVA confidence_level = 6 (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('confidence_level = 6 ditolak 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Database\",\n  \"confidence_level\": 6\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "28. Create Course - BVA confidence_level = 3.5 Non-Integer (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('confidence_level desimal (3.5) ditolak 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Database\",\n  \"confidence_level\": 3.5\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "29. Create Course - Negative Nama Hanya Spasi (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Nama mata kuliah berisi spasi saja ditolak 400 Bad Request', function () {",
+                      "    pm.expect(pm.response.code).to.be.below(500);",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"   \",\n  \"confidence_level\": 3\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "30. Create Course - Happy Path User A (201)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const json = pm.response.json();",
+                      "if (json && json.course && json.course.course_id) {",
+                      "    pm.collectionVariables.set('courseId', json.course.course_id);",
+                      "}",
+                      "pm.test('POST /courses/create mengembalikan 201 Created', function () {",
+                      "    pm.response.to.have.status(201);",
+                      "    pm.expect(json.statusCode).to.eql(201);",
+                      "    pm.expect(json.message).to.eql('Mata kuliah berhasil ditambahkan');",
+                      "    pm.expect(json.course.course_id).to.be.a('string').and.not.be.empty;",
+                      "    pm.expect(json.course.name).to.eql('Database');",
+                      "    pm.expect(json.course.confidence_level).to.eql(2);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"  Database  \",\n  \"confidence_level\": 2\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/create",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "create"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "31. List Courses - Pastikan /courses/list Mengembalikan Array (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /courses/list tidak tertangkap :course_id dan memuat total_tasks', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.courses).to.be.an('array');",
+                      "    const found = json.courses.find((c) => c.course_id === pm.collectionVariables.get('courseId'));",
+                      "    pm.expect(found).to.be.an('object');",
+                      "    pm.expect(found.total_tasks).to.eql(0);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/list",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "list"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "32. Get Course Detail - Happy Path (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET /courses/:course_id mengembalikan detail mata kuliah dan array tasks', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.course.course_id).to.eql(pm.collectionVariables.get('courseId'));",
+                      "    pm.expect(json.course.name).to.eql('Database');",
+                      "    pm.expect(json.course.tasks).to.be.an('array');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "33. Get Course Detail - Negative Non-UUID (400)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('course_id bukan UUID ditolak 400 Bad Request', function () {",
+                      "    pm.response.to.have.status(400);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/bukan-uuid",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "bukan-uuid"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "34. Update Course - Happy Path User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('PUT /courses/:course_id mengembalikan 200 dan field terbarui', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const json = pm.response.json();",
+                      "    pm.expect(json.message).to.eql('Mata kuliah berhasil diperbarui');",
+                      "    pm.expect(json.course.name).to.eql('Basis Data Lanjut');",
+                      "    pm.expect(json.course.confidence_level).to.eql(4);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Basis Data Lanjut\",\n  \"confidence_level\": 4\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "35. Get Course - IDOR Cross-User B (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh melihat course milik User A (403 Forbidden)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "36. Update Course - IDOR Cross-User B (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh mengubah course milik User A (403 Forbidden)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Dibajak User B\",\n  \"confidence_level\": 1\n}"
+                },
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "37. Delete Course - IDOR Cross-User B (403)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('User B tidak boleh menghapus course milik User A (403 Forbidden)', function () {",
+                      "    pm.response.to.have.status(403);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userBToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "38. Courses - BVA Batas Maksimal 20 Matkul (Ke-21 Ditolak 400 + Cleanup)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const baseUrl = pm.collectionVariables.get('base_backend');",
+                      "const token = pm.collectionVariables.get('userAToken');",
+                      "const createdIds = [];",
+                      "const currentCount = (pm.response.json().courses || []).length;",
+                      "const toCreate = Math.max(0, 20 - currentCount);",
+                      "",
+                      "function cleanup(idx) {",
+                      "    if (idx >= createdIds.length) return;",
+                      "    pm.sendRequest({",
+                      "        url: `${baseUrl}/courses/${createdIds[idx]}`,",
+                      "        method: 'DELETE',",
+                      "        header: { Authorization: `Bearer ${token}` }",
+                      "    }, function () { cleanup(idx + 1); });",
+                      "}",
+                      "",
+                      "function createExtra(i) {",
+                      "    if (i >= toCreate) {",
+                      "        pm.sendRequest({",
+                      "            url: `${baseUrl}/courses/create`,",
+                      "            method: 'POST',",
+                      "            header: {",
+                      "                Authorization: `Bearer ${token}`,",
+                      "                'Content-Type': 'application/json'",
+                      "            },",
+                      "            body: {",
+                      "                mode: 'raw',",
+                      "                raw: JSON.stringify({ name: 'Matkul Ke-21 Harus Ditolak', confidence_level: 3 })",
+                      "            }",
+                      "        }, function (err, res) {",
+                      "            pm.test('Mata kuliah ke-21 ditolak 400 (batas maksimal 20)', function () {",
+                      "                pm.expect(err).to.be.null;",
+                      "                pm.expect(res.code).to.eql(400);",
+                      "                pm.expect(JSON.stringify(res.json())).to.include('20');",
+                      "            });",
+                      "            cleanup(0);",
+                      "        });",
+                      "        return;",
+                      "    }",
+                      "    pm.sendRequest({",
+                      "        url: `${baseUrl}/courses/create`,",
+                      "        method: 'POST',",
+                      "        header: {",
+                      "            Authorization: `Bearer ${token}`,",
+                      "            'Content-Type': 'application/json'",
+                      "        },",
+                      "        body: {",
+                      "            mode: 'raw',",
+                      "            raw: JSON.stringify({ name: `QA Limit Course ${i + 1}`, confidence_level: 3 })",
+                      "        }",
+                      "    }, function (err, res) {",
+                      "        if (!err && res && res.code === 201) {",
+                      "            const body = res.json();",
+                      "            if (body && body.course && body.course.course_id) {",
+                      "                createdIds.push(body.course.course_id);",
+                      "            }",
+                      "        }",
+                      "        createExtra(i + 1);",
+                      "    });",
+                      "}",
+                      "",
+                      "pm.test('GET /courses/list awal berhasil sebelum uji batas 20 matkul', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "createExtra(0);"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/list",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "list"]
+                }
+              },
+              "response": []
+            }
+          ]
+        },
+        {
+          "name": "04 - Auth Guard Security & Cleanup (TC-14, P0/P1)",
+          "item": [
+            {
+              "name": "39. Security - Refresh Token Ditolak sebagai Bearer di /users/preferences (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('refresh_token harus ditolak 401 pada endpoint terproteksi AuthGuard', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userARefreshToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/preferences",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "preferences"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "40. Security - Tanpa Authorization Header di /courses/list (401)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Request tanpa token harus ditolak 401 Unauthorized', function () {",
+                      "    pm.response.to.have.status(401);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{base_backend}}/courses/list",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "list"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "41. Cleanup - Delete Routine User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('DELETE /users/routines/:schedule_id mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().message).to.eql('Agenda rutin berhasil dihapus');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/routines/{{routineId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines", "{{routineId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "42. Verify - Delete Routine yang Sudah Dihapus (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Menghapus ulang routine yang sudah terhapus mengembalikan 404 Not Found', function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/users/routines/{{routineId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["users", "routines", "{{routineId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "43. Cleanup - Delete Course User A (200)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('DELETE /courses/:course_id mengembalikan 200 OK', function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().message).to.eql('Mata kuliah berhasil dihapus');",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            },
+            {
+              "name": "44. Verify - Get Course yang Sudah Dihapus (404)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('GET course yang sudah dihapus mengembalikan 404 Not Found', function () {",
+                      "    pm.response.to.have.status(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{userAToken}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_backend}}/courses/{{courseId}}",
+                  "host": ["{{base_backend}}"],
+                  "path": ["courses", "{{courseId}}"]
+                }
+              },
+              "response": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

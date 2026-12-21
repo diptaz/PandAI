@@ -164,6 +164,29 @@ describe('TasksService', () => {
                 ),
             );
         });
+
+        it('harus menolak judul yang hanya berisi spasi dengan BadRequestException (400)', async () => {
+            await expect(
+                service.create('user-uuid-1', { ...validDto, title: '   ' }),
+            ).rejects.toThrow(new BadRequestException(['Judul tugas tidak boleh kosong']));
+
+            expect(mockPrisma.course.findUnique).not.toHaveBeenCalled();
+            expect(mockMlClient.predictDuration).not.toHaveBeenCalled();
+        });
+
+        it('harus menolak deadline yang tidak dapat diparsing dengan BadRequestException (400)', async () => {
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                confidence_level: 3,
+            });
+
+            await expect(
+                service.create('user-uuid-1', { ...validDto, deadline: 'tanggal-tidak-valid' }),
+            ).rejects.toThrow(new BadRequestException(['Format tanggal deadline tidak sesuai']));
+
+            expect(mockMlClient.predictDuration).not.toHaveBeenCalled();
+        });
     });
 
     describe('findAll', () => {
@@ -247,6 +270,52 @@ describe('TasksService', () => {
                 },
             });
         });
+
+        it('harus mengembalikan kolom prediksi null/kosong saat data ML belum tersedia', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                id: 'task-uuid-2',
+                user_id: 'user-uuid-1',
+                course_id: 'course-uuid-1',
+                title: 'Laporan Fallback',
+                task_type: 'laporan',
+                task_size: 8,
+                deadline: new Date('2026-11-13T23:59:00.000Z'),
+                estimated_duration_hours: null,
+                predicted_min_hours: null,
+                predicted_max_hours: null,
+                influencing_factors: null,
+                model_version: null,
+                predicted_at: null,
+                completion_status: 'Belum',
+                course: { name: 'Database' },
+            });
+
+            const result = await service.findOne('user-uuid-1', 'task-uuid-2');
+
+            expect(result.task.duration_range_hours).toBeNull();
+            expect(result.task.influencing_factors).toEqual([]);
+            expect(result.task.predicted_at).toBeNull();
+        });
+
+        it('harus melempar NotFoundException (404) jika tugas tidak ditemukan', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue(null);
+
+            await expect(service.findOne('user-uuid-1', 'missing-task')).rejects.toThrow(
+                new NotFoundException('Tugas dengan ID tersebut tidak ditemukan.'),
+            );
+        });
+
+        it('harus melempar ForbiddenException (403) jika tugas milik user lain (anti-IDOR)', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                id: 'task-uuid-1',
+                user_id: 'other-user',
+                course: { name: 'Database' },
+            });
+
+            await expect(service.findOne('user-uuid-1', 'task-uuid-1')).rejects.toThrow(
+                new ForbiddenException('Anda tidak memiliki izin untuk melihat tugas ini.'),
+            );
+        });
     });
 
     describe('update', () => {
@@ -328,6 +397,98 @@ describe('TasksService', () => {
 
             expect(mockMlClient.predictDuration).not.toHaveBeenCalled();
         });
+
+        it('harus memicu prediksi ulang ML jika estimasi sebelumnya null meski input lain sama', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                ...existingTask,
+                estimated_duration_hours: null,
+            });
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'course-uuid-1',
+                user_id: 'user-uuid-1',
+                confidence_level: 2,
+            });
+            mockMlClient.predictDuration.mockResolvedValue(null);
+            mockPrisma.task.update.mockResolvedValue({});
+
+            await service.update('user-uuid-1', 'task-uuid-1', {
+                title: 'Laporan DB Retry ML',
+                course_id: 'course-uuid-1',
+                type: 'laporan',
+                deadline: '2026-11-16T23:59:00Z',
+                size: 10,
+            });
+
+            expect(mockMlClient.predictDuration).toHaveBeenCalledTimes(1);
+        });
+
+        it('harus menolak judul hanya spasi pada update dengan BadRequestException (400)', async () => {
+            await expect(
+                service.update('user-uuid-1', 'task-uuid-1', {
+                    title: '   ',
+                    course_id: 'course-uuid-1',
+                    type: 'laporan',
+                    deadline: '2026-11-16T23:59:00Z',
+                    size: 10,
+                }),
+            ).rejects.toThrow(new BadRequestException(['Judul tugas tidak boleh kosong']));
+        });
+
+        it('harus melempar NotFoundException (404) saat update tugas yang tidak ditemukan', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue(null);
+
+            await expect(
+                service.update('user-uuid-1', 'missing-task', {
+                    title: 'Laporan DB',
+                    course_id: 'course-uuid-1',
+                    type: 'laporan',
+                    deadline: '2026-11-16T23:59:00Z',
+                    size: 10,
+                }),
+            ).rejects.toThrow(new NotFoundException('Tugas dengan ID tersebut tidak ditemukan.'));
+        });
+
+        it('harus melempar ForbiddenException (403) saat update tugas milik user lain (anti-IDOR)', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                ...existingTask,
+                user_id: 'other-user',
+            });
+
+            await expect(
+                service.update('user-uuid-1', 'task-uuid-1', {
+                    title: 'Hijack',
+                    course_id: 'course-uuid-1',
+                    type: 'laporan',
+                    deadline: '2026-11-16T23:59:00Z',
+                    size: 10,
+                }),
+            ).rejects.toThrow(
+                new ForbiddenException('Anda tidak memiliki izin untuk mengubah tugas ini.'),
+            );
+        });
+
+        it('harus melempar ForbiddenException (403) jika pindah ke course milik user lain saat update', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue(existingTask);
+            mockPrisma.course.findUnique.mockResolvedValue({
+                id: 'other-course',
+                user_id: 'other-user',
+                confidence_level: 4,
+            });
+
+            await expect(
+                service.update('user-uuid-1', 'task-uuid-1', {
+                    title: 'Laporan DB',
+                    course_id: 'other-course',
+                    type: 'laporan',
+                    deadline: '2026-11-16T23:59:00Z',
+                    size: 10,
+                }),
+            ).rejects.toThrow(
+                new ForbiddenException(
+                    'Anda tidak memiliki izin untuk menyimpan tugas pada mata kuliah ini.',
+                ),
+            );
+        });
     });
 
     describe('remove', () => {
@@ -344,6 +505,27 @@ describe('TasksService', () => {
                 statusCode: 200,
                 message: 'Tugas berhasil dihapus beserta jadwal yang terkait dengannya',
             });
+        });
+
+        it('harus melempar NotFoundException (404) saat menghapus tugas yang tidak ditemukan', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue(null);
+
+            await expect(service.remove('user-uuid-1', 'missing-task')).rejects.toThrow(
+                new NotFoundException('Tugas dengan ID tersebut tidak ditemukan.'),
+            );
+            expect(mockPrisma.task.delete).not.toHaveBeenCalled();
+        });
+
+        it('harus melempar ForbiddenException (403) saat menghapus tugas milik user lain (anti-IDOR)', async () => {
+            mockPrisma.task.findUnique.mockResolvedValue({
+                id: 'task-uuid-1',
+                user_id: 'other-user',
+            });
+
+            await expect(service.remove('user-uuid-1', 'task-uuid-1')).rejects.toThrow(
+                new ForbiddenException('Anda tidak memiliki izin untuk menghapus tugas ini.'),
+            );
+            expect(mockPrisma.task.delete).not.toHaveBeenCalled();
         });
     });
 });

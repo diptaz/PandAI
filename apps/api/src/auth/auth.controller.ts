@@ -1,6 +1,6 @@
 import { Controller, Post, Body, Get, UseGuards, Request, HttpStatus, HttpCode } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle } from '@nestjs/throttler';
 import { AUTH_THROTTLE_LIMIT, AUTH_THROTTLE_TTL_MS } from '../common/throttler/throttler.config.js';
 import { AuthGuard } from './auth.guard.js';
 import { AuthService, JwtTokenPayload } from './auth.service.js';
@@ -11,14 +11,12 @@ import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
 export class AuthController {
   constructor(private readonly authService: AuthService) { }
 
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @Post('register')
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
-  @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
   @HttpCode(HttpStatus.OK)
   @Post('login')
