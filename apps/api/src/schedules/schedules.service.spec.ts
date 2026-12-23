@@ -46,6 +46,270 @@ describe('SchedulesService', () => {
     });
 
     describe('generateSchedule', () => {
+        it('harus menghitung sesi Belum sebelum target_date agar tidak terjadi double-scheduling (GEN-05)', async () => {
+            const now = makeWibDate('2026-11-10', 8, 0);
+            const targetDate = '2026-11-11';
+
+            mockTx.user.findUnique.mockResolvedValue({
+                sleep_time_start: new Date('1970-01-01T23:00:00.000Z'),
+                sleep_time_end: new Date('1970-01-01T05:00:00.000Z'),
+                productive_time_start: new Date('1970-01-01T08:00:00.000Z'),
+                productive_time_end: new Date('1970-01-01T20:00:00.000Z'),
+            });
+            mockTx.routine.findMany.mockResolvedValue([]);
+            mockTx.task.findMany.mockResolvedValue([
+                {
+                    id: TASK_ID,
+                    course_id: COURSE_ID,
+                    title: 'Tugas Anti Dobel',
+                    task_type: 'coding',
+                    task_size: 5,
+                    deadline: makeWibDate('2026-11-12', 23, 59),
+                    estimated_duration_hours: 3,
+                    course: { name: 'Database', confidence_level: 3 },
+                },
+            ]);
+            // Sesi Belum 1 jam pada 2026-11-10 (sebelum target_date 2026-11-11, masih > now)
+            mockTx.schedule.findMany.mockResolvedValue([
+                {
+                    id: 'upcoming-unstarted-1',
+                    task_id: TASK_ID,
+                    session_type: SESSION_TYPE_TASK,
+                    start_time: makeWibDate('2026-11-10', 15, 0),
+                    end_time: makeWibDate('2026-11-10', 16, 0),
+                    completion_status: 'Belum',
+                    actual_duration_hours: null,
+                },
+            ]);
+            mockTx.schedule.createManyAndReturn.mockImplementation(
+                async ({ data }: { data: Array<Record<string, unknown>> }) =>
+                    data.map((row, idx) => ({
+                        id: `gen-d2-${idx + 1}`,
+                        ...row,
+                    })),
+            );
+
+            const res = await service.generateSchedule(
+                USER_ID,
+                { target_date: targetDate, auto_fill_study: false },
+                now,
+            );
+
+            // Hanya sisa 2 jam (3 - 1) yang dijadwalkan di 2026-11-11 08:00-10:00 WIB
+            expect(res.statusCode).toBe(200);
+            expect(res.schedule).toEqual([
+                {
+                    schedule_id: 'gen-d2-1',
+                    task_id: TASK_ID,
+                    title: 'Mengerjakan Tugas Anti Dobel',
+                    start_time: makeWibDate(targetDate, 8, 0).toISOString(),
+                    end_time: makeWibDate(targetDate, 10, 0).toISOString(),
+                    type: 'self-study',
+                },
+            ]);
+        });
+
+        it('harus menghitung sesi Belum yang sedang berlangsung, namun mengabaikan sesi Belum masa lalu yang terlewat', async () => {
+            const targetDate = '2026-11-10';
+            const now = makeWibDate(targetDate, 11, 0);
+
+            mockTx.user.findUnique.mockResolvedValue({
+                sleep_time_start: new Date('1970-01-01T23:00:00.000Z'),
+                sleep_time_end: new Date('1970-01-01T05:00:00.000Z'),
+                productive_time_start: new Date('1970-01-01T08:00:00.000Z'),
+                productive_time_end: new Date('1970-01-01T20:00:00.000Z'),
+            });
+            mockTx.routine.findMany.mockResolvedValue([]);
+            mockTx.task.findMany.mockResolvedValue([
+                {
+                    id: TASK_ID,
+                    course_id: COURSE_ID,
+                    title: 'Tugas Sedang Berjalan',
+                    task_type: 'laporan',
+                    task_size: 5,
+                    deadline: makeWibDate('2026-11-12', 23, 59),
+                    estimated_duration_hours: 3,
+                    course: { name: 'Database', confidence_level: 3 },
+                },
+            ]);
+            mockTx.schedule.findMany.mockResolvedValue([
+                // Sesi Belum masa lalu (08:00-09:00 <= now 11:00) -> terlewat, tidak mengurangi durasi
+                {
+                    id: 'missed-past-1',
+                    task_id: TASK_ID,
+                    session_type: SESSION_TYPE_TASK,
+                    start_time: makeWibDate(targetDate, 8, 0),
+                    end_time: makeWibDate(targetDate, 9, 0),
+                    completion_status: 'Belum',
+                    actual_duration_hours: null,
+                },
+                // Sesi Belum sedang berlangsung (10:30-11:30, end_time > now) -> dihitung 1 jam & memblokir slot
+                {
+                    id: 'ongoing-1',
+                    task_id: TASK_ID,
+                    session_type: SESSION_TYPE_TASK,
+                    start_time: makeWibDate(targetDate, 10, 30),
+                    end_time: makeWibDate(targetDate, 11, 30),
+                    completion_status: 'Belum',
+                    actual_duration_hours: null,
+                },
+            ]);
+            mockTx.schedule.createManyAndReturn.mockImplementation(
+                async ({ data }: { data: Array<Record<string, unknown>> }) =>
+                    data.map((row, idx) => ({
+                        id: `gen-ongoing-${idx + 1}`,
+                        ...row,
+                    })),
+            );
+
+            const res = await service.generateSchedule(
+                USER_ID,
+                { target_date: targetDate, auto_fill_study: false },
+                now,
+            );
+
+            // Sisa durasi = 3 - 1 = 2 jam, dimulai tepat setelah sesi berjalan selesai (11:30-13:30 WIB)
+            expect(res.schedule).toEqual([
+                {
+                    schedule_id: 'gen-ongoing-1',
+                    task_id: TASK_ID,
+                    title: 'Mengerjakan Tugas Sedang Berjalan',
+                    start_time: makeWibDate(targetDate, 11, 30).toISOString(),
+                    end_time: makeWibDate(targetDate, 13, 30).toISOString(),
+                    type: 'self-study',
+                },
+            ]);
+        });
+
+        it('harus memakai durasi terjadwal sebagai fallback jika sesi Sebagian memiliki actual_duration_hours null', async () => {
+            const targetDate = '2026-11-10';
+            const now = makeWibDate(targetDate, 10, 0);
+
+            mockTx.user.findUnique.mockResolvedValue({
+                sleep_time_start: new Date('1970-01-01T23:00:00.000Z'),
+                sleep_time_end: new Date('1970-01-01T05:00:00.000Z'),
+                productive_time_start: new Date('1970-01-01T08:00:00.000Z'),
+                productive_time_end: new Date('1970-01-01T20:00:00.000Z'),
+            });
+            mockTx.routine.findMany.mockResolvedValue([]);
+            mockTx.task.findMany.mockResolvedValue([
+                {
+                    id: TASK_ID,
+                    course_id: COURSE_ID,
+                    title: 'Laporan Fallback Actual',
+                    task_type: 'laporan',
+                    task_size: 5,
+                    deadline: makeWibDate('2026-11-12', 23, 59),
+                    estimated_duration_hours: 2.5,
+                    course: { name: 'Database', confidence_level: 3 },
+                },
+            ]);
+            mockTx.schedule.findMany.mockResolvedValue([
+                {
+                    id: 'partial-null-actual',
+                    task_id: TASK_ID,
+                    session_type: SESSION_TYPE_TASK,
+                    start_time: makeWibDate(targetDate, 8, 0),
+                    end_time: makeWibDate(targetDate, 9, 30), // 1.5 jam
+                    completion_status: 'Sebagian',
+                    actual_duration_hours: null,
+                },
+            ]);
+            mockTx.schedule.createManyAndReturn.mockImplementation(
+                async ({ data }: { data: Array<Record<string, unknown>> }) =>
+                    data.map((row, idx) => ({
+                        id: `gen-fb-${idx + 1}`,
+                        ...row,
+                    })),
+            );
+
+            const res = await service.generateSchedule(
+                USER_ID,
+                { target_date: targetDate, auto_fill_study: false },
+                now,
+            );
+
+            // Sisa durasi = 2.5 - 1.5 = 1 jam di 10:00-11:00 WIB
+            expect(res.schedule).toEqual([
+                {
+                    schedule_id: 'gen-fb-1',
+                    task_id: TASK_ID,
+                    title: 'Mengerjakan Laporan Fallback Actual',
+                    start_time: makeWibDate(targetDate, 10, 0).toISOString(),
+                    end_time: makeWibDate(targetDate, 11, 0).toISOString(),
+                    type: 'self-study',
+                },
+            ]);
+        });
+
+        it('harus menjadwalkan multi-tugas sesuai urutan prioritas (overdue -> deadline dekat -> deadline jauh)', async () => {
+            const targetDate = '2026-11-10';
+            const now = makeWibDate(targetDate, 8, 0);
+
+            mockTx.user.findUnique.mockResolvedValue({
+                sleep_time_start: new Date('1970-01-01T23:00:00.000Z'),
+                sleep_time_end: new Date('1970-01-01T05:00:00.000Z'),
+                productive_time_start: new Date('1970-01-01T08:00:00.000Z'),
+                productive_time_end: new Date('1970-01-01T20:00:00.000Z'),
+            });
+            mockTx.routine.findMany.mockResolvedValue([]);
+            mockTx.schedule.findMany.mockResolvedValue([]);
+            mockTx.task.findMany.mockResolvedValue([
+                {
+                    id: 'task-later',
+                    course_id: COURSE_ID,
+                    title: 'Tugas Santai',
+                    task_type: 'belajar',
+                    task_size: 5,
+                    deadline: makeWibDate('2026-11-20', 23, 59),
+                    estimated_duration_hours: 1,
+                    course: { name: 'Kalkulus', confidence_level: 5 },
+                },
+                {
+                    id: 'task-urgent',
+                    course_id: COURSE_ID,
+                    title: 'Tugas Mendesak',
+                    task_type: 'laporan',
+                    task_size: 10,
+                    deadline: makeWibDate(targetDate, 23, 59),
+                    estimated_duration_hours: 1,
+                    course: { name: 'Database', confidence_level: 1 },
+                },
+                {
+                    id: 'task-overdue',
+                    course_id: COURSE_ID,
+                    title: 'Tugas Overdue',
+                    task_type: 'belajar',
+                    task_size: 5,
+                    deadline: makeWibDate('2026-11-09', 12, 0),
+                    estimated_duration_hours: 1,
+                    course: { name: 'Kalkulus', confidence_level: 5 },
+                },
+            ]);
+            mockTx.schedule.createManyAndReturn.mockImplementation(
+                async ({ data }: { data: Array<Record<string, unknown>> }) =>
+                    data.map((row, idx) => ({
+                        id: `gen-prio-${idx + 1}`,
+                        ...row,
+                    })),
+            );
+
+            const res = await service.generateSchedule(
+                USER_ID,
+                { target_date: targetDate, auto_fill_study: false },
+                now,
+            );
+
+            expect(res.schedule.map((item) => item.task_id)).toEqual([
+                'task-overdue',
+                'task-urgent',
+                'task-later',
+            ]);
+            expect(res.schedule[0].start_time).toBe(makeWibDate(targetDate, 8, 0).toISOString());
+            expect(res.schedule[1].start_time).toBe(makeWibDate(targetDate, 9, 15).toISOString());
+            expect(res.schedule[2].start_time).toBe(makeWibDate(targetDate, 10, 30).toISOString());
+        });
+
         it('harus menolak target_date di masa lalu (berdasarkan WIB)', async () => {
             // 2026-11-10 00:30 WIB
             const now = new Date('2026-11-09T17:30:00.000Z');
