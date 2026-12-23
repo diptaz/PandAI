@@ -342,6 +342,10 @@ export function runAutoScheduler(input: AutoScheduleInput): AutoScheduleResult {
             warnings.push(
                 `${item.task.title} perlu dipecah ke hari lain karena melebihi slot kosong yang tersedia pada ${input.targetDate}.`,
             );
+        } else if (!placedDates.has(input.targetDate) && placedDates.size > 0) {
+            warnings.push(
+                `${item.task.title} tidak muat pada slot kosong ${input.targetDate} sehingga dijadwalkan ke hari berikutnya.`,
+            );
         }
 
         if (remainingMinutes > 0) {

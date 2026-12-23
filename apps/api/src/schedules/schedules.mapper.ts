@@ -19,7 +19,12 @@ export interface CalendarScheduleResponseItem {
     completion_status: string | null;
 }
 
-const SELF_STUDY_SESSION_TYPES = new Set(['tugas', 'self-study', 'self_study', 'task']);
+const SELF_STUDY_SESSION_TYPES = new Set([
+    'tugas',
+    'self-study',
+    'self_study',
+    'task',
+]);
 
 /**
  * Helper terpusat untuk memetakan `schedules.session_type` (DB) ke nilai `type` API Contract.

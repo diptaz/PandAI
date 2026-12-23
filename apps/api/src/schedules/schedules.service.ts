@@ -52,6 +52,17 @@ const COMPLETED_OR_PARTIAL_STATUSES = new Set(['Selesai', 'Sebagian']);
 const CANCELLED_STATUS = 'Dibatalkan';
 const UNSTARTED_STATUS = 'Belum';
 
+function parseLoggedHours(raw: unknown): number | null {
+    if (raw === null || raw === undefined) {
+        return null;
+    }
+    if (typeof raw === 'string' && raw.trim() === '') {
+        return null;
+    }
+    const numeric = Number(raw);
+    return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+}
+
 @Injectable()
 export class SchedulesService {
     constructor(private readonly prisma: PrismaService) { }
@@ -146,27 +157,40 @@ export class SchedulesService {
                     continue;
                 }
 
-                if (row.task_id !== null && status !== null && COMPLETED_OR_PARTIAL_STATUSES.has(status)) {
-                    const scheduledHours = Math.max(
-                        0,
-                        (row.end_time.getTime() - row.start_time.getTime()) / HOUR_MS,
-                    );
-                    const loggedHours =
-                        row.actual_duration_hours != null &&
-                            Number.isFinite(row.actual_duration_hours) &&
-                            row.actual_duration_hours >= 0
-                            ? row.actual_duration_hours
-                            : scheduledHours;
-                    completedHoursByTask.set(
-                        row.task_id,
-                        (completedHoursByTask.get(row.task_id) ?? 0) + loggedHours,
-                    );
-                }
+                const scheduledHours = Math.max(
+                    0,
+                    (row.end_time.getTime() - row.start_time.getTime()) / HOUR_MS,
+                );
 
                 const isReplaceableUnstartedTask =
                     row.task_id !== null &&
                     row.start_time.getTime() >= regenerateCutoffUtc.getTime() &&
                     (status === null || status === UNSTARTED_STATUS);
+
+                if (
+                    row.task_id !== null &&
+                    status !== null &&
+                    COMPLETED_OR_PARTIAL_STATUSES.has(status)
+                ) {
+                    const loggedHours =
+                        parseLoggedHours(row.actual_duration_hours) ?? scheduledHours;
+                    completedHoursByTask.set(
+                        row.task_id,
+                        (completedHoursByTask.get(row.task_id) ?? 0) + loggedHours,
+                    );
+                } else if (
+                    !isReplaceableUnstartedTask &&
+                    row.task_id !== null &&
+                    (status === null || status === UNSTARTED_STATUS) &&
+                    row.end_time.getTime() > now.getTime()
+                ) {
+                    // Sesi 'Belum' di tanggal sebelum target_date atau yang masih berlangsung
+                    // tidak ikut terhapus, sehingga durasinya dihitung agar tidak terjadwal ganda.
+                    completedHoursByTask.set(
+                        row.task_id,
+                        (completedHoursByTask.get(row.task_id) ?? 0) + scheduledHours,
+                    );
+                }
 
                 if (!isReplaceableUnstartedTask) {
                     lockedBusyBlocks.push({
