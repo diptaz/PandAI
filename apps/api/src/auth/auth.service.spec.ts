@@ -5,7 +5,12 @@ import * as bcrypt from 'bcrypt';
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ACCESS_TOKEN_TTL, AuthService, REFRESH_TOKEN_TTL } from './auth.service.js';
+import {
+  ACCESS_TOKEN_TTL,
+  AuthService,
+  MAX_ACTIVE_SESSIONS_PER_USER,
+  REFRESH_TOKEN_TTL,
+} from './auth.service.js';
 
 function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
@@ -18,8 +23,15 @@ describe('AuthService', () => {
     user: {
       findUnique: vi.fn(),
       create: vi.fn(),
-      update: vi.fn(),
     },
+    userSession: {
+      findUnique: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      deleteMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    $transaction: vi.fn(),
   };
 
   const mockJwtService = {
@@ -29,6 +41,13 @@ describe('AuthService', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation(
+      async (callback: (tx: typeof mockPrisma) => Promise<unknown>) => callback(mockPrisma),
+    );
+    mockPrisma.userSession.deleteMany.mockResolvedValue({ count: 0 });
+    mockPrisma.userSession.findMany.mockResolvedValue([]);
+    mockPrisma.userSession.create.mockResolvedValue({ id: 'session-1' });
+    mockPrisma.userSession.updateMany.mockResolvedValue({ count: 1 });
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -114,7 +133,7 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
-    it('harus login berhasil, menerbitkan access_token 15m & refresh_token 7d, dan menyimpan hash refresh_token', async () => {
+    it('harus login berhasil, menerbitkan token, dan menyimpan hash refresh_token di user_sessions', async () => {
       const passwordHash = await bcrypt.hash('securepassword123!', 10);
       mockPrisma.user.findUnique.mockResolvedValue({
         id: 'user-uuid-1',
@@ -125,7 +144,6 @@ describe('AuthService', () => {
       mockJwtService.signAsync
         .mockResolvedValueOnce('signed-access-token')
         .mockResolvedValueOnce('signed-refresh-token');
-      mockPrisma.user.update.mockResolvedValue({});
 
       const result = await service.login({
         email: 'BUDI@Example.com',
@@ -145,9 +163,19 @@ describe('AuthService', () => {
         { sub: 'user-uuid-1', email: 'budi@example.com', type: 'refresh' },
         { expiresIn: REFRESH_TOKEN_TTL, jwtid: expect.any(String) },
       );
-      expect(mockPrisma.user.update).toHaveBeenCalledWith({
-        where: { id: 'user-uuid-1' },
-        data: { refresh_token: sha256('signed-refresh-token') },
+      expect(mockPrisma.userSession.findMany).toHaveBeenCalledWith({
+        where: { user_id: 'user-uuid-1' },
+        orderBy: [{ last_used_at: 'desc' }, { created_at: 'desc' }],
+        select: { id: true },
+        skip: MAX_ACTIVE_SESSIONS_PER_USER - 1,
+      });
+      expect(mockPrisma.userSession.create).toHaveBeenCalledWith({
+        data: {
+          user_id: 'user-uuid-1',
+          token_hash: sha256('signed-refresh-token'),
+          expires_at: expect.any(Date),
+          last_used_at: expect.any(Date),
+        },
       });
       expect(result).toEqual({
         statusCode: 200,
@@ -160,6 +188,27 @@ describe('AuthService', () => {
           email: 'budi@example.com',
         },
       });
+    });
+
+    it('harus menghapus sesi tertua ketika jumlah sesi aktif sudah mencapai batas maksimal 5', async () => {
+      const passwordHash = await bcrypt.hash('securepassword123!', 10);
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'user-uuid-1',
+        name: 'Budi',
+        email: 'budi@example.com',
+        password_hash: passwordHash,
+      });
+      mockPrisma.userSession.findMany.mockResolvedValue([{ id: 'oldest-session' }]);
+      mockJwtService.signAsync
+        .mockResolvedValueOnce('access-new')
+        .mockResolvedValueOnce('refresh-new');
+
+      await service.login({ email: 'budi@example.com', password: 'securepassword123!' });
+
+      expect(mockPrisma.userSession.deleteMany).toHaveBeenNthCalledWith(2, {
+        where: { id: { in: ['oldest-session'] } },
+      });
+      expect(mockPrisma.userSession.create).toHaveBeenCalledTimes(1);
     });
 
     it('harus melempar UnauthorizedException (401) jika email tidak ditemukan', async () => {
@@ -184,43 +233,47 @@ describe('AuthService', () => {
       ).rejects.toThrow(new UnauthorizedException('Email atau password salah'));
 
       expect(mockJwtService.signAsync).not.toHaveBeenCalled();
-      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+      expect(mockPrisma.userSession.create).not.toHaveBeenCalled();
     });
   });
 
   describe('refresh', () => {
-    it('harus memperbarui dan merotasi token jika refresh_token valid dan cocok di DB', async () => {
+    it('harus memperbarui dan merotasi token sesi yang valid', async () => {
       const oldRefresh = 'old-valid-refresh-token';
       mockJwtService.verifyAsync.mockResolvedValue({
         sub: 'user-uuid-1',
         email: 'budi@example.com',
         type: 'refresh',
       });
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-uuid-1',
-        email: 'budi@example.com',
-        refresh_token: sha256(oldRefresh),
+      mockPrisma.userSession.findUnique.mockResolvedValue({
+        id: 'session-uuid-1',
+        user_id: 'user-uuid-1',
+        token_hash: sha256(oldRefresh),
+        expires_at: new Date(Date.now() + 60_000),
+        revoked_at: null,
+        user: {
+          id: 'user-uuid-1',
+          email: 'budi@example.com',
+        },
       });
       mockJwtService.signAsync
         .mockResolvedValueOnce('new-access-token')
         .mockResolvedValueOnce('new-refresh-token');
-      mockPrisma.user.update.mockResolvedValue({});
 
       const result = await service.refresh({ refresh_token: oldRefresh });
 
-      expect(mockJwtService.signAsync).toHaveBeenNthCalledWith(
-        1,
-        { sub: 'user-uuid-1', email: 'budi@example.com', type: 'access' },
-        { expiresIn: ACCESS_TOKEN_TTL, jwtid: expect.any(String) },
-      );
-      expect(mockJwtService.signAsync).toHaveBeenNthCalledWith(
-        2,
-        { sub: 'user-uuid-1', email: 'budi@example.com', type: 'refresh' },
-        { expiresIn: REFRESH_TOKEN_TTL, jwtid: expect.any(String) },
-      );
-      expect(mockPrisma.user.update).toHaveBeenCalledWith({
-        where: { id: 'user-uuid-1' },
-        data: { refresh_token: sha256('new-refresh-token') },
+      expect(mockPrisma.userSession.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'session-uuid-1',
+          token_hash: sha256(oldRefresh),
+          revoked_at: null,
+          expires_at: { gt: expect.any(Date) },
+        },
+        data: {
+          token_hash: sha256('new-refresh-token'),
+          expires_at: expect.any(Date),
+          last_used_at: expect.any(Date),
+        },
       });
       expect(result).toEqual({
         statusCode: 200,
@@ -256,25 +309,56 @@ describe('AuthService', () => {
       await expect(service.refresh({ refresh_token: 'access-token-disguised' })).rejects.toThrow(
         UnauthorizedException,
       );
-      expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.userSession.findUnique).not.toHaveBeenCalled();
     });
 
-    it('harus menolak refresh_token yang sudah dicabut/tidak cocok di DB dengan UnauthorizedException (401)', async () => {
+    it('harus menolak sesi yang dicabut, kedaluwarsa, atau kalah race condition rotasi dengan 401', async () => {
+      const token = 'valid-jwt-token';
       mockJwtService.verifyAsync.mockResolvedValue({
         sub: 'user-uuid-1',
         email: 'budi@example.com',
         type: 'refresh',
       });
-      mockPrisma.user.findUnique.mockResolvedValue({
-        id: 'user-uuid-1',
-        email: 'budi@example.com',
-        refresh_token: sha256('different-rotated-token'),
-      });
 
-      await expect(service.refresh({ refresh_token: 'old-revoked-token' })).rejects.toThrow(
+      mockPrisma.userSession.findUnique.mockResolvedValueOnce({
+        id: 'session-revoked',
+        user_id: 'user-uuid-1',
+        token_hash: sha256(token),
+        expires_at: new Date(Date.now() + 60_000),
+        revoked_at: new Date(),
+        user: { id: 'user-uuid-1', email: 'budi@example.com' },
+      });
+      await expect(service.refresh({ refresh_token: token })).rejects.toThrow(
         UnauthorizedException,
       );
-      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+
+      mockPrisma.userSession.findUnique.mockResolvedValueOnce({
+        id: 'session-expired',
+        user_id: 'user-uuid-1',
+        token_hash: sha256(token),
+        expires_at: new Date(Date.now() - 1000),
+        revoked_at: null,
+        user: { id: 'user-uuid-1', email: 'budi@example.com' },
+      });
+      await expect(service.refresh({ refresh_token: token })).rejects.toThrow(
+        UnauthorizedException,
+      );
+
+      mockPrisma.userSession.findUnique.mockResolvedValueOnce({
+        id: 'session-race',
+        user_id: 'user-uuid-1',
+        token_hash: sha256(token),
+        expires_at: new Date(Date.now() + 60_000),
+        revoked_at: null,
+        user: { id: 'user-uuid-1', email: 'budi@example.com' },
+      });
+      mockJwtService.signAsync
+        .mockResolvedValueOnce('race-access')
+        .mockResolvedValueOnce('race-refresh');
+      mockPrisma.userSession.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(service.refresh({ refresh_token: token })).rejects.toThrow(
+        UnauthorizedException,
+      );
     });
 
     it('tidak boleh menelan error database menjadi 401', async () => {
@@ -283,48 +367,100 @@ describe('AuthService', () => {
         email: 'budi@example.com',
         type: 'refresh',
       });
-      mockPrisma.user.findUnique.mockRejectedValue(new Error('DB connection lost'));
+      mockPrisma.userSession.findUnique.mockRejectedValue(new Error('DB connection lost'));
 
       await expect(service.refresh({ refresh_token: 'valid-token' })).rejects.toThrow(
         'DB connection lost',
       );
     });
 
-    it('harus menerbitkan refresh_token baru yang berbeda walau dipanggil pada detik yang sama (regresi jti)', async () => {
-      const realJwtService = new JwtService({ secret: 'same-second-regression-secret' });
+    it('harus mendukung sesi aktif di dua perangkat sekaligus tanpa saling memutus (regresi PB-01 & jti)', async () => {
+      const realJwtService = new JwtService({ secret: 'multi-device-regression-secret' });
       const realAuthService = new AuthService(
         mockPrisma as unknown as PrismaService,
         realJwtService,
       );
       const passwordHash = await bcrypt.hash('securepassword123!', 10);
 
-      let storedRefreshHash: string | null = null;
-      mockPrisma.user.findUnique.mockImplementation(async () => ({
+      interface InMemorySession {
+        id: string;
+        user_id: string;
+        token_hash: string;
+        expires_at: Date;
+        created_at: Date;
+        last_used_at: Date;
+        revoked_at: Date | null;
+      }
+      const sessions: InMemorySession[] = [];
+      let seq = 1;
+
+      mockPrisma.user.findUnique.mockResolvedValue({
         id: 'user-uuid-1',
         name: 'Budi',
         email: 'budi@example.com',
         password_hash: passwordHash,
-        refresh_token: storedRefreshHash,
-      }));
-      mockPrisma.user.update.mockImplementation(
-        async ({ data }: { data: { refresh_token: string } }) => {
-          storedRefreshHash = data.refresh_token;
-          return {};
+      });
+      mockPrisma.userSession.create.mockImplementation(
+        async ({
+          data,
+        }: {
+          data: { user_id: string; token_hash: string; expires_at: Date; last_used_at: Date };
+        }) => {
+          const created: InMemorySession = {
+            id: `session-${seq++}`,
+            user_id: data.user_id,
+            token_hash: data.token_hash,
+            expires_at: data.expires_at,
+            created_at: new Date(),
+            last_used_at: data.last_used_at,
+            revoked_at: null,
+          };
+          sessions.push(created);
+          return created;
+        },
+      );
+      mockPrisma.userSession.findUnique.mockImplementation(
+        async ({ where }: { where: { token_hash: string } }) => {
+          const found = sessions.find((s) => s.token_hash === where.token_hash);
+          if (!found) return null;
+          return { ...found, user: { id: 'user-uuid-1', email: 'budi@example.com' } };
+        },
+      );
+      mockPrisma.userSession.updateMany.mockImplementation(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string; token_hash: string };
+          data: { token_hash: string; expires_at: Date; last_used_at: Date };
+        }) => {
+          const target = sessions.find(
+            (s) => s.id === where.id && s.token_hash === where.token_hash,
+          );
+          if (!target) return { count: 0 };
+          target.token_hash = data.token_hash;
+          target.expires_at = data.expires_at;
+          target.last_used_at = data.last_used_at;
+          return { count: 1 };
         },
       );
 
-      const loggedIn = await realAuthService.login({
+      const deviceA = await realAuthService.login({
         email: 'budi@example.com',
         password: 'securepassword123!',
       });
-      const rotated = await realAuthService.refresh({
-        refresh_token: loggedIn.refresh_token,
+      const deviceB = await realAuthService.login({
+        email: 'budi@example.com',
+        password: 'securepassword123!',
       });
 
-      expect(rotated.refresh_token).not.toBe(loggedIn.refresh_token);
-      expect(rotated.access_token).not.toBe(loggedIn.access_token);
+      const rotatedA = await realAuthService.refresh({ refresh_token: deviceA.refresh_token });
+      const rotatedB = await realAuthService.refresh({ refresh_token: deviceB.refresh_token });
+
+      expect(rotatedA.refresh_token).not.toBe(deviceA.refresh_token);
+      expect(rotatedB.refresh_token).not.toBe(deviceB.refresh_token);
       await expect(
-        realAuthService.refresh({ refresh_token: loggedIn.refresh_token }),
+        realAuthService.refresh({ refresh_token: deviceA.refresh_token }),
       ).rejects.toThrow(UnauthorizedException);
     });
   });

@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, UnauthorizedException } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -7,6 +7,12 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppValidationPipe } from '../common/pipes/app-validation.pipe.js';
 import { APP_THROTTLER_OPTIONS, THROTTLE_MESSAGES } from '../common/throttler/throttler.config.js';
+import {
+  AuthRateLimitGuard,
+  AuthRateLimitService,
+  DEFAULT_REGISTER_LIMIT_PER_IP,
+  LoginAttemptInterceptor,
+} from './auth-rate-limit.guard.js';
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { ACCESS_TOKEN_TTL, AuthService } from './auth.service.js';
@@ -42,6 +48,9 @@ describe('AuthController (HTTP & Guards)', () => {
           useClass: ThrottlerGuard,
         },
         AuthGuard,
+        AuthRateLimitService,
+        AuthRateLimitGuard,
+        LoginAttemptInterceptor,
         {
           provide: AuthService,
           useValue: mockAuthService,
@@ -176,38 +185,75 @@ describe('AuthController (HTTP & Guards)', () => {
     });
   });
 
-  describe('Rate Limiting (429 Too Many Requests - 5x / 15 menit, Bahasa Indonesia)', () => {
-    it('harus memblokir request ke-6 pada POST /auth/login dengan status 429 dan pesan Bahasa Indonesia', async () => {
-      mockAuthService.login.mockResolvedValue({ statusCode: 200 });
+  describe('Rate Limiting Ramah Jaringan Kampus / UAT (429 Too Many Requests)', () => {
+    it('harus memblokir percobaan login gagal ke-6 per IP+email tanpa mengunci user lain di IP sama', async () => {
+      mockAuthService.login.mockRejectedValue(
+        new UnauthorizedException('Email atau password salah'),
+      );
 
       for (let i = 0; i < 5; i++) {
+        await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ email: 'budi@test.com', password: 'salah' })
+          .expect(401);
+      }
+
+      const blockedRes = await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'budi@test.com', password: 'salah' })
+        .expect(429);
+
+      expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.login);
+
+      mockAuthService.login.mockResolvedValue({ statusCode: 200 });
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'ani@test.com', password: 'password123' })
+        .expect(200);
+    });
+
+    it('harus mengizinkan login sukses berulang kali untuk akun yang sama karena counter gagal di-reset', async () => {
+      mockAuthService.login.mockResolvedValue({ statusCode: 200 });
+
+      for (let i = 0; i < 7; i++) {
         await request(app.getHttpServer())
           .post('/auth/login')
           .send({ email: 'budi@test.com', password: 'password123' })
           .expect(200);
       }
-
-      const blockedRes = await request(app.getHttpServer())
-        .post('/auth/login')
-        .send({ email: 'budi@test.com', password: 'password123' })
-        .expect(429);
-
-      expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.login);
     });
 
-    it('harus memblokir request ke-6 pada POST /auth/register dengan status 429 dan pesan Bahasa Indonesia', async () => {
+    it('harus mengizinkan pendaftaran 30 email berbeda dari jaringan sama lalu memblokir ke-31', async () => {
       mockAuthService.register.mockResolvedValue({ statusCode: 201 });
 
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < DEFAULT_REGISTER_LIMIT_PER_IP; i++) {
         await request(app.getHttpServer())
           .post('/auth/register')
-          .send({ name: 'Budi', email: `budi${i}@test.com`, password: 'password123' })
+          .send({ name: `Mhs ${i}`, email: `mhs${i}@test.com`, password: 'password123' })
           .expect(201);
       }
 
       const blockedRes = await request(app.getHttpServer())
         .post('/auth/register')
-        .send({ name: 'Budi', email: 'budi6@test.com', password: 'password123' })
+        .send({ name: 'Mhs 31', email: 'mhs31@test.com', password: 'password123' })
+        .expect(429);
+
+      expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.register);
+    });
+
+    it('harus memblokir spam registrasi ke-6 pada email yang sama dengan status 429', async () => {
+      mockAuthService.register.mockResolvedValue({ statusCode: 201 });
+
+      for (let i = 0; i < 5; i++) {
+        await request(app.getHttpServer())
+          .post('/auth/register')
+          .send({ name: 'Budi', email: 'budi@test.com', password: 'password123' })
+          .expect(201);
+      }
+
+      const blockedRes = await request(app.getHttpServer())
+        .post('/auth/register')
+        .send({ name: 'Budi', email: 'budi@test.com', password: 'password123' })
         .expect(429);
 
       expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.register);
