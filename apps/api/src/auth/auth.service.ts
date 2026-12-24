@@ -1,12 +1,14 @@
-import { Injectable, ConflictException, UnauthorizedException, BadRequestException } from '@nestjs/common';
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
-import { PrismaService } from '../prisma/prisma.service.js';
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { PrismaService } from '../prisma/prisma.service.js';
 import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
 
 export const ACCESS_TOKEN_TTL = '15m';
 export const REFRESH_TOKEN_TTL = '7d';
+export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const MAX_ACTIVE_SESSIONS_PER_USER = 5;
 
 export interface JwtTokenPayload {
   sub: string;
@@ -112,9 +114,39 @@ export class AuthService {
       jwtid: randomUUID(),
     });
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refresh_token: hashToken(refresh_token) },
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS);
+    const tokenHash = hashToken(refresh_token);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.userSession.deleteMany({
+        where: {
+          user_id: user.id,
+          OR: [{ expires_at: { lte: now } }, { revoked_at: { not: null } }],
+        },
+      });
+
+      const staleSessions = await tx.userSession.findMany({
+        where: { user_id: user.id },
+        orderBy: [{ last_used_at: 'desc' }, { created_at: 'desc' }],
+        select: { id: true },
+        skip: MAX_ACTIVE_SESSIONS_PER_USER - 1,
+      });
+
+      if (staleSessions.length > 0) {
+        await tx.userSession.deleteMany({
+          where: { id: { in: staleSessions.map((session) => session.id) } },
+        });
+      }
+
+      await tx.userSession.create({
+        data: {
+          user_id: user.id,
+          token_hash: tokenHash,
+          expires_at: expiresAt,
+          last_used_at: now,
+        },
+      });
     });
 
     return {
@@ -152,24 +184,34 @@ export class AuthService {
       );
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: payload.sub },
+    const incomingHash = hashToken(refresh_token);
+    const now = new Date();
+
+    const session = await this.prisma.userSession.findUnique({
+      where: { token_hash: incomingHash },
+      include: { user: true },
     });
 
-    if (!user || !user.refresh_token || !tokensMatch(user.refresh_token, refresh_token)) {
+    if (
+      !session ||
+      session.user_id !== payload.sub ||
+      session.revoked_at !== null ||
+      session.expires_at.getTime() <= now.getTime() ||
+      !tokensMatch(session.token_hash, refresh_token)
+    ) {
       throw new UnauthorizedException(
         'Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.',
       );
     }
 
     const newAccessPayload: JwtTokenPayload = {
-      sub: user.id,
-      email: user.email,
+      sub: session.user.id,
+      email: session.user.email,
       type: 'access',
     };
     const newRefreshPayload: JwtTokenPayload = {
-      sub: user.id,
-      email: user.email,
+      sub: session.user.id,
+      email: session.user.email,
       type: 'refresh',
     };
 
@@ -182,10 +224,26 @@ export class AuthService {
       jwtid: randomUUID(),
     });
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { refresh_token: hashToken(new_refresh_token) },
+    const newExpiresAt = new Date(now.getTime() + REFRESH_TOKEN_TTL_MS);
+    const updated = await this.prisma.userSession.updateMany({
+      where: {
+        id: session.id,
+        token_hash: incomingHash,
+        revoked_at: null,
+        expires_at: { gt: now },
+      },
+      data: {
+        token_hash: hashToken(new_refresh_token),
+        expires_at: newExpiresAt,
+        last_used_at: now,
+      },
     });
+
+    if (updated.count !== 1) {
+      throw new UnauthorizedException(
+        'Refresh token tidak valid atau telah kedaluwarsa. Silakan login kembali.',
+      );
+    }
 
     return {
       statusCode: 200,

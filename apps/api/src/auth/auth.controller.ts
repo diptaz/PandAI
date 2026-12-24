@@ -1,8 +1,8 @@
-import { Controller, Post, Body, Get, UseGuards, Request, HttpStatus, HttpCode } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Request, UseGuards, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { Throttle } from '@nestjs/throttler';
-import { AUTH_THROTTLE_LIMIT, AUTH_THROTTLE_TTL_MS } from '../common/throttler/throttler.config.js';
+import { SkipThrottle } from '@nestjs/throttler';
 import { AuthGuard } from './auth.guard.js';
+import { AuthRateLimitGuard, LoginAttemptInterceptor } from './auth-rate-limit.guard.js';
 import { AuthService, JwtTokenPayload } from './auth.service.js';
 import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
 
@@ -11,13 +11,16 @@ import { LoginDto, RefreshDto, RegisterDto } from './dto/auth.dto.js';
 export class AuthController {
   constructor(private readonly authService: AuthService) { }
 
-  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
+  @SkipThrottle()
+  @UseGuards(AuthRateLimitGuard)
   @Post('register')
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
-  @Throttle({ default: { limit: AUTH_THROTTLE_LIMIT, ttl: AUTH_THROTTLE_TTL_MS } })
+  @SkipThrottle()
+  @UseGuards(AuthRateLimitGuard)
+  @UseInterceptors(LoginAttemptInterceptor)
   @HttpCode(HttpStatus.OK)
   @Post('login')
   async login(@Body() dto: LoginDto) {
@@ -36,4 +39,4 @@ export class AuthController {
   async getProfile(@Request() req: { user: JwtTokenPayload }) {
     return this.authService.getProfile(req.user.sub);
   }
-}
+}   
