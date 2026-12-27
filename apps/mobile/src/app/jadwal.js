@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
+import DatePickerSheet from '../components/DatePickerSheet';
 import ScheduleOverflowBanner from '../components/schedule/ScheduleOverflowBanner';
 import { useAuth } from '../context/AuthContext';
 import { scheduleApi } from '../lib/scheduleApi';
@@ -93,6 +94,7 @@ export default function Jadwal() {
 
   const today = useMemo(() => startOfDay(new Date()), []);
   const [selectedDate, setSelectedDate] = useState(today);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [schedules, setSchedules] = useState([]);
   const [warnings, setWarnings] = useState([]);
   const [acceptedIds, setAcceptedIds] = useState(() => new Set());
@@ -171,12 +173,6 @@ export default function Jadwal() {
     }
   };
 
-  const shiftWeek = (deltaWeeks) => {
-    const next = new Date(selectedDate);
-    next.setDate(next.getDate() + deltaWeeks * 7);
-    setSelectedDate(startOfDay(next));
-  };
-
   const handleAcceptSuggestion = (id) => {
     setAcceptedIds((prev) => new Set(prev).add(id));
   };
@@ -197,10 +193,9 @@ export default function Jadwal() {
           </View>
 
           <Pressable
-            onPress={() => shiftWeek(1)}
-            onLongPress={() => setSelectedDate(today)}
+            onPress={() => setCalendarOpen(true)}
             accessibilityRole="button"
-            accessibilityLabel="Pindah minggu berikutnya"
+            accessibilityLabel="Pilih tanggal dari kalender"
             style={({ pressed }) => [styles.monthBtn, pressed && styles.pressed]}
           >
             <Text style={styles.monthBtnText}>{monthYearLabel}</Text>
@@ -472,6 +467,18 @@ export default function Jadwal() {
           </Pressable>
         </View>
       </View>
+
+      <DatePickerSheet
+        visible={calendarOpen}
+        value={selectedDate}
+        title="Pilih Tanggal Jadwal"
+        allowPast
+        onCancel={() => setCalendarOpen(false)}
+        onConfirm={(picked) => {
+          setSelectedDate(startOfDay(picked));
+          setCalendarOpen(false);
+        }}
+      />
     </View>
   );
 }
