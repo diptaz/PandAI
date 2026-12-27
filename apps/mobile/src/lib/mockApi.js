@@ -85,3 +85,87 @@ export const mockUsersApi = {
     return { statusCode: 201, message: 'Preferensi berhasil disimpan', saved_courses: [] };
   },
 };
+
+function makeLocalIso(yyyyMmDd, hour, minute = 0) {
+  const [y, m, d] = yyyyMmDd.split('-').map(Number);
+  return new Date(y, m - 1, d, hour, minute, 0).toISOString();
+}
+
+function buildMockDaySchedules(dateStr) {
+  return [
+    {
+      schedule_id: `mock-class-1-${dateStr}`,
+      task_id: null,
+      title: 'Software Engineering',
+      type: 'class',
+      start_time: makeLocalIso(dateStr, 8, 0),
+      end_time: makeLocalIso(dateStr, 9, 30),
+      completion_status: null,
+    },
+    {
+      schedule_id: `mock-class-2-${dateStr}`,
+      task_id: null,
+      title: 'Software Engineering',
+      type: 'class',
+      start_time: makeLocalIso(dateStr, 10, 0),
+      end_time: makeLocalIso(dateStr, 11, 30),
+      completion_status: null,
+    },
+    {
+      schedule_id: `mock-class-3-${dateStr}`,
+      task_id: null,
+      title: 'Basis Data Lanjut',
+      type: 'class',
+      start_time: makeLocalIso(dateStr, 13, 0),
+      end_time: makeLocalIso(dateStr, 14, 30),
+      completion_status: null,
+    },
+    {
+      schedule_id: `mock-study-1-${dateStr}`,
+      task_id: 'mock-task-1',
+      title: 'Laporan Normalisasi Database',
+      type: 'self-study',
+      start_time: makeLocalIso(dateStr, 15, 0),
+      end_time: makeLocalIso(dateStr, 17, 0),
+      completion_status: 'Belum',
+      recommended: true,
+    },
+    {
+      schedule_id: `mock-study-2-${dateStr}`,
+      task_id: 'mock-task-2',
+      title: 'EDA Dataset OULAD',
+      type: 'self-study',
+      start_time: makeLocalIso(dateStr, 19, 0),
+      end_time: makeLocalIso(dateStr, 21, 0),
+      completion_status: 'Belum',
+    },
+  ];
+}
+
+export const mockScheduleApi = {
+  async list(accessToken, { startDate, endDate }) {
+    await wait(300);
+    const user = [...users.values()].find((u) => tokenFor(u) === accessToken);
+    if (!user) throw mockError(401, 'Sesi telah berakhir, silakan login kembali');
+    return {
+      statusCode: 200,
+      message: 'Jadwal berhasil diambil',
+      date_range: { start: startDate, end: endDate },
+      schedules: buildMockDaySchedules(startDate),
+    };
+  },
+
+  async generate(accessToken, { targetDate }) {
+    await wait(450);
+    const user = [...users.values()].find((u) => tokenFor(u) === accessToken);
+    if (!user) throw mockError(401, 'Sesi telah berakhir, silakan login kembali');
+    return {
+      statusCode: 200,
+      status: 'success',
+      warnings: [
+        'Tugas "Laporan Normalisasi Database" tidak muat sepenuhnya di slot produktif hari ini (sisa 1.5 jam perlu dipindahkan ke hari berikutnya).',
+      ],
+      schedule: buildMockDaySchedules(targetDate),
+    };
+  },
+};
