@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,7 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { colors, spacing, typography } from '../theme/tokens';
 
 // Temporary homepage: proves login/register worked. The real "Hari Ini"
-// screen (Figma "Home", 777:7675) belongs to another story.
+// screen (Figma "Home", 777:7675) belongs to KAN-30.
 export default function HariIni() {
   const insets = useSafeAreaInsets();
   const { user, signOut } = useAuth();
@@ -21,7 +22,10 @@ export default function HariIni() {
           Berhasil masuk{user?.name ? ` sebagai ${user.name}` : ''}.
         </Text>
       </View>
-      <PrimaryButton label="Keluar" onPress={signOut} />
+      <View style={styles.actions}>
+        <PrimaryButton label="Tambah Tugas" onPress={() => router.push('/tambah-tugas')} />
+        <PrimaryButton label="Keluar" onPress={signOut} />
+      </View>
     </View>
   );
 }
@@ -29,4 +33,5 @@ export default function HariIni() {
 const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 20, backgroundColor: colors.surfaceCanvas },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
+  actions: { gap: spacing.sm },
 });
