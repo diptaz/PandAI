@@ -47,6 +47,8 @@ function RootStack() {
       <Stack.Protected guard={signedIn} redirectTo="/masuk">
         <Stack.Screen name="atur-waktu-aktif" options={{ animation: 'fade' }} />
         <Stack.Screen name="hari-ini" options={{ animation: 'fade' }} />
+        <Stack.Screen name="tambah-tugas" />
+        <Stack.Screen name="detail-tugas" />
       </Stack.Protected>
     </Stack>
   );
