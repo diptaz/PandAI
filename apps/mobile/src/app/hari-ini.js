@@ -17,7 +17,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import PrimaryButton from '../components/PrimaryButton';
 import BottomNavBar, { BOTTOM_NAV_HEIGHT } from '../components/home/BottomNavBar';
+import EmptyPriorityCard from '../components/home/EmptyPriorityCard';
 import HomeHeroBackground from '../components/home/HomeHeroBackground';
+import OnboardingReminderBanner from '../components/home/OnboardingReminderBanner';
 import PriorityTaskCard from '../components/home/PriorityTaskCard';
 import SessionProgressCard from '../components/home/SessionProgressCard';
 import SummaryCards from '../components/home/SummaryCards';
@@ -91,6 +93,7 @@ function mapTodayTask(item, index) {
   };
 }
 
+// Sums estimated hours from today's tasks (fallback 0 when empty/locked).
 function computeFocusHours(tasks) {
   let total = 0;
   for (const t of tasks) {
@@ -102,37 +105,54 @@ function computeFocusHours(tasks) {
   return Number.isInteger(total) ? String(total) : total.toFixed(1);
 }
 
-// Figma: "Home" (777:7675) — KAN-30: Halaman Hari Ini dengan alasan prioritas.
-// Connected to KAN-29 (GET /tasks/today).
+// Figma: "Home" (777:7675) + "Home · Pengguna Baru" (977:1163).
+// Connected to KAN-58 (GET /users/profile-completeness) and KAN-29 (GET /tasks/today).
 export default function HariIni() {
   const insets = useSafeAreaInsets();
   const { user, signOut } = useAuth();
 
+  const [completeness, setCompleteness] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const loadTodayTasks = useCallback(
+  const loadHomeData = useCallback(
     async ({ isRefresh = false } = {}) => {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setError('');
 
       try {
-        const res = await homeApi.getTodayTasks();
-        setTasks((res.tasks || []).map(mapTodayTask));
+        const status = await homeApi.getProfileCompleteness();
+        setCompleteness(status);
+
+        if (status.can_access_features) {
+          try {
+            const today = await homeApi.getTodayTasks();
+            const mapped = (today.tasks || []).map(mapTodayTask);
+            setTasks(mapped);
+          } catch (taskErr) {
+            if (taskErr.status === 401) {
+              await signOut();
+              return;
+            }
+            if (taskErr.status === 403) {
+              setTasks([]);
+            } else {
+              throw taskErr;
+            }
+          }
+        } else {
+          setTasks([]);
+        }
       } catch (err) {
         if (err.status === 401) {
           await signOut();
           return;
         }
-        if (err.status === 403) {
-          setTasks([]);
-        } else {
-          setError(err.message || 'Gagal memuat tugas hari ini. Tarik ke bawah untuk coba lagi.');
-        }
+        setError(err.message || 'Gagal memuat data beranda. Tarik ke bawah untuk coba lagi.');
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -142,23 +162,48 @@ export default function HariIni() {
   );
 
   useEffect(() => {
-    loadTodayTasks();
-  }, [loadTodayTasks]);
+    loadHomeData();
+  }, [loadHomeData]);
 
   const todayLabel = useMemo(() => formatDateID(new Date()), []);
   const displayName = user?.name?.trim() || 'Teman';
+
+  const isLocked = completeness ? !completeness.can_access_features : false;
+  const showReminderBanner = Boolean(completeness && !completeness.is_profile_complete);
 
   const activeTaskCount = useMemo(
     () => tasks.filter((t) => !t.completed).length,
     [tasks],
   );
-  const completedSessions = tasks.length - activeTaskCount;
-  const totalSessions = tasks.length;
-  const focusHours = computeFocusHours(tasks);
+  const completedTaskCount = tasks.length - activeTaskCount;
+  const totalSessions = isLocked ? 0 : tasks.length;
+  const completedSessions = isLocked ? 0 : completedTaskCount;
+  const focusHours = isLocked ? '0' : computeFocusHours(tasks);
 
   const toggleTask = (id) => {
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)),
+    );
+  };
+
+  const showLockedAlert = () => {
+    const blocking = completeness?.missing_items?.find((m) => m.is_blocking);
+    Alert.alert(
+      'Fitur Masih Terkunci',
+      blocking?.message ||
+        'Lengkapi minimal 1 mata kuliah beserta tingkat pemahaman (1-5) untuk membuka fitur ini.',
+    );
+  };
+
+  const handleReminderCta = () => {
+    const activeHoursDone = completeness?.components?.active_hours?.is_complete;
+    if (!activeHoursDone) {
+      router.push('/atur-waktu-aktif');
+      return;
+    }
+    Alert.alert(
+      'Lengkapi Jadwal & Mata Kuliah',
+      'Halaman input mata kuliah dan jadwal rutin (US-3 / US-4) sedang disiapkan. Setelah diisi, fitur tugas akan terbuka otomatis.',
     );
   };
 
@@ -172,12 +217,30 @@ export default function HariIni() {
       setProfileOpen(true);
       return;
     }
+    if (tab === 'ringkasan' && isLocked) {
+      showLockedAlert();
+      return;
+    }
     const labels = {
       jadwal: 'Jadwal',
       ringkasan: 'Ringkasan',
     };
     handleComingSoon(labels[tab] || 'Fitur');
   };
+
+  const handlePressCreate = () => {
+    if (isLocked) {
+      showLockedAlert();
+      return;
+    }
+    handleComingSoon('Tambah Tugas');
+  };
+
+  const subtitleText = isLocked
+    ? 'Yuk masukkan jadwalmu dulu, biar PanPan bisa atur tugasmu'
+    : activeTaskCount > 0
+      ? `${activeTaskCount} tugas prioritas hari ini, cicil pelan-pelan ya`
+      : 'Semua tugas prioritas hari ini sudah beres!';
 
   const topPad = Math.max(insets.top, 20) + 10;
   const heroBgHeight = 352 + topPad;
@@ -199,7 +262,7 @@ export default function HariIni() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => loadTodayTasks({ isRefresh: true })}
+            onRefresh={() => loadHomeData({ isRefresh: true })}
             tintColor={colors.brandOnPrimary}
           />
         }
@@ -229,9 +292,7 @@ export default function HariIni() {
               Halo, {displayName}!
             </Text>
             <Text style={[typography.captionMeta, styles.onPrimary, styles.subtitle]}>
-              {activeTaskCount > 0
-                ? `${activeTaskCount} tugas prioritas hari ini, cicil pelan-pelan ya`
-                : 'Semua tugas prioritas hari ini sudah beres!'}
+              {subtitleText}
             </Text>
           </View>
         </View>
@@ -247,7 +308,7 @@ export default function HariIni() {
           />
           <View style={styles.summaryCardsLayer}>
             <SummaryCards
-              activeTasks={activeTaskCount}
+              activeTasks={isLocked ? 0 : activeTaskCount}
               focusHours={focusHours}
               completedSessions={completedSessions}
               totalSessions={totalSessions}
@@ -255,11 +316,12 @@ export default function HariIni() {
           </View>
         </View>
 
+        {/* Error banner with retry */}
         {error ? (
           <View style={styles.errorCard}>
             <Text style={[typography.captionMeta, styles.errorText]}>{error}</Text>
             <Pressable
-              onPress={() => loadTodayTasks()}
+              onPress={() => loadHomeData()}
               style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
             >
               <Text style={styles.retryText}>Coba Lagi</Text>
@@ -267,39 +329,51 @@ export default function HariIni() {
           </View>
         ) : null}
 
+        {/* Loading state vs Reminder Banner (KAN-59) / Session Progress Card */}
         {loading ? (
           <View style={styles.loadingCard}>
             <ActivityIndicator color={colors.brandPrimary} />
-            <Text style={typography.captionMeta}>Memuat prioritas hari ini...</Text>
+            <Text style={typography.captionMeta}>Memuat data beranda...</Text>
           </View>
         ) : (
           <>
-            <SessionProgressCard
-              completed={completedSessions}
-              total={Math.max(totalSessions, 1)}
-              onPressReview={() => handleComingSoon('Isi Review')}
-            />
+            {showReminderBanner ? (
+              <OnboardingReminderBanner
+                completeness={completeness}
+                onPressAction={handleReminderCta}
+              />
+            ) : (
+              <SessionProgressCard
+                completed={completedSessions}
+                total={Math.max(totalSessions, 1)}
+                onPressReview={() => handleComingSoon('Isi Review')}
+              />
+            )}
 
+            {/* Prioritas Hari Ini */}
             <View style={styles.priorityHeader}>
               <Text style={typography.headingH2}>Prioritas Hari Ini</Text>
               <Pressable
-                onPress={() => handleComingSoon('Semua Tugas')}
+                onPress={
+                  isLocked ? showLockedAlert : () => handleComingSoon('Semua Tugas')
+                }
                 accessibilityRole="button"
                 accessibilityLabel="Selengkapnya"
-                style={({ pressed }) => [styles.selengkapnyaBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.selengkapnyaBtn,
+                  isLocked && styles.selengkapnyaLocked,
+                  pressed && styles.pressed,
+                ]}
               >
                 <Text style={typography.titleSection}>Selengkapnya</Text>
               </Pressable>
             </View>
 
             <View style={styles.taskList}>
-              {tasks.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <Text style={typography.headingH2}>Belum Ada Tugas Hari Ini</Text>
-                  <Text style={[typography.captionMeta, styles.emptyDesc]}>
-                    Ketuk tombol + di bawah untuk mulai menambahkan tugas pertamamu.
-                  </Text>
-                </View>
+              {isLocked ? (
+                <EmptyPriorityCard locked />
+              ) : tasks.length === 0 ? (
+                <EmptyPriorityCard locked={false} />
               ) : (
                 tasks.map((task) => (
                   <PriorityTaskCard key={task.id} task={task} onToggle={toggleTask} />
@@ -312,8 +386,9 @@ export default function HariIni() {
 
       <BottomNavBar
         activeTab="beranda"
+        locked={isLocked}
         onSelectTab={handleSelectTab}
-        onPressCreate={() => handleComingSoon('Tambah Tugas')}
+        onPressCreate={handlePressCreate}
       />
 
       {/* Quick Profile / Account sheet */}
@@ -466,6 +541,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  selengkapnyaLocked: {
+    opacity: 0.4,
+  },
   pressed: {
     opacity: 0.72,
   },
@@ -473,20 +551,6 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: spacing.sm,
     width: '100%',
-  },
-  emptyCard: {
-    backgroundColor: colors.surfaceCard,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderHairline,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 28,
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  emptyDesc: {
-    textAlign: 'center',
-    maxWidth: 260,
   },
   modalBackdrop: {
     flex: 1,
