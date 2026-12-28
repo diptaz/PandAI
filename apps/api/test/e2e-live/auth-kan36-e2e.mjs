@@ -38,6 +38,7 @@ const databaseUrl =
 
 const jwtSecret = process.env.JWT_SECRET || mergedEnv.JWT_SECRET || 'qa-temp-jwt-secret';
 const port = 3097;
+const trustProxyTestPort = 3099;
 const BASE_URL = `http://127.0.0.1:${port}`;
 
 const distMainPath = path.join(apiDir, 'dist', 'main.js');
@@ -48,10 +49,10 @@ if (!fs.existsSync(distMainPath)) {
     process.exit(1);
 }
 
-function startApiServer() {
+function startApiServer({ targetPort = port, trustProxy } = {}) {
     const env = {
         ...process.env,
-        PORT: String(port),
+        PORT: String(targetPort),
         DATABASE_URL: databaseUrl,
         JWT_SECRET: jwtSecret,
     };
@@ -61,7 +62,11 @@ function startApiServer() {
     delete env.AUTH_LOGIN_LIMIT_PER_IP;
     delete env.AUTH_REGISTER_LIMIT_PER_IP;
     delete env.AUTH_REGISTER_LIMIT_PER_EMAIL;
-    delete env.TRUST_PROXY;
+    if (trustProxy === undefined) {
+        delete env.TRUST_PROXY;
+    } else {
+        env.TRUST_PROXY = trustProxy;
+    }
 
     const child = spawn(process.execPath, ['dist/main.js'], {
         cwd: apiDir,
@@ -78,27 +83,34 @@ function startApiServer() {
     return { child, getLogs: () => logs };
 }
 
-async function waitForServer(child, getLogs, timeoutMs = 20000) {
+async function waitForServer(child, getLogs, baseUrl = BASE_URL, timeoutMs = 20000) {
     const startedAt = Date.now();
     while (Date.now() - startedAt < timeoutMs) {
         if (child.exitCode !== null) {
             throw new Error(
-                `NestJS exited early (code=${child.exitCode}) on ${BASE_URL}:\n${getLogs().slice(0, 1000)}`,
+                `NestJS exited early (code=${child.exitCode}) on ${baseUrl}:\n${getLogs().slice(0, 1000)}`,
             );
         }
         try {
-            const res = await fetch(`${BASE_URL}/`);
+            const res = await fetch(`${baseUrl}/`);
             if (res.status === 200) return;
         } catch {
             // Server still booting
         }
         await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    throw new Error(`Timeout waiting for ${BASE_URL}. Logs:\n${getLogs().slice(0, 1000)}`);
+    throw new Error(`Timeout waiting for ${baseUrl}. Logs:\n${getLogs().slice(0, 1000)}`);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let totalHttpRequests = 0;
+
+function hasValidRetryAfter(headers) {
+    const raw = headers?.get('retry-after');
+    if (!raw) return false;
+    const num = Number(raw);
+    return Number.isInteger(num) && num >= 1;
+}
 
 async function httpCall(method, urlPath, { token, body } = {}) {
     totalHttpRequests += 1;
@@ -117,7 +129,7 @@ async function httpCall(method, urlPath, { token, body } = {}) {
     } catch {
         // Non-JSON response body
     }
-    return { status: res.status, text, json };
+    return { status: res.status, text, json, headers: res.headers };
 }
 
 const results = [];
@@ -288,7 +300,7 @@ try {
         `statuses=[${refWithAccess.status},${profWithRefresh.status},${profNoHeader.status}]`,
     );
 
-    section('3. Campus-Friendly Rate Limiting (PB-02 / SP-07)');
+    section('3. Campus-Friendly Rate Limiting (PB-02 / SP-07) & Case-Insensitive Bypass');
 
     const mhsEmails = [];
     const mhsStatuses = [];
@@ -312,19 +324,25 @@ try {
     createdEmails.push(spamEmail);
     const spamStatuses = [];
     let spam429Msg = '';
+    let spamRetryOk = false;
     for (let i = 1; i <= 6; i += 1) {
         const candidateEmail = i === 6 ? `  ${spamEmail.toUpperCase()}  ` : spamEmail;
         const res = await httpCall('POST', '/auth/register', {
             body: { name: 'Spam', email: candidateEmail, password },
         });
         spamStatuses.push(res.status);
-        if (res.status === 429) spam429Msg = res.json?.message || res.text;
+        if (res.status === 429) {
+            spam429Msg = res.json?.message || res.text;
+            spamRetryOk = hasValidRetryAfter(res.headers);
+        }
     }
     check(
         'PB02-02',
-        'Spam 1 email (incl. spasi/uppercase): 1x201, 4x409, lalu 429 Bahasa Indonesia',
-        spamStatuses.join(',') === '201,409,409,409,409,429' && /terlalu banyak/i.test(spam429Msg),
-        `statuses=[${spamStatuses.join(',')}]`,
+        'Spam 1 email (incl. spasi/uppercase): 1x201, 4x409, lalu 429 + Retry-After',
+        spamStatuses.join(',') === '201,409,409,409,409,429' &&
+        /terlalu banyak/i.test(spam429Msg) &&
+        spamRetryOk,
+        `statuses=[${spamStatuses.join(',')}], retryAfterOk=${spamRetryOk}`,
     );
 
     // Register IP budget used so far: 1 (multi) + 7 (mhs1..7) + 5 (spam 1..5) = 13.
@@ -345,11 +363,28 @@ try {
     });
     check(
         'PB02-03',
-        'Batas register per IP: ke-14..30 tetap 201, ke-31 ditolak 429',
+        'Batas register per IP: ke-14..30 tetap 201, ke-31 ditolak 429 + Retry-After',
         regCapStatuses.every((s) => s === 201) &&
         reg31.status === 429 &&
-        /terlalu banyak/i.test(reg31.json?.message || reg31.text),
-        `cap17Ok=${regCapStatuses.filter((s) => s === 201).length}/17, req31=${reg31.status}`,
+        /terlalu banyak/i.test(reg31.json?.message || reg31.text) &&
+        hasValidRetryAfter(reg31.headers),
+        `cap17Ok=${regCapStatuses.filter((s) => s === 201).length}/17, req31=${reg31.status}, retryAfter=${reg31.headers.get('retry-after')}`,
+    );
+
+    const regMixed1 = await httpCall('POST', '/auth/Register', {
+        body: { name: 'Mixed 1', email: `qa.kan36.regmix1.${ts}@example.com`, password },
+    });
+    const regMixed2 = await httpCall('POST', '/auth/REGISTER', {
+        body: { name: 'Mixed 2', email: `qa.kan36.regmix2.${ts}@example.com`, password },
+    });
+    check(
+        'PB02-07',
+        'Anti bypass URL case-insensitive: /auth/Register & /auth/REGISTER tetap 429 + Retry-After',
+        regMixed1.status === 429 &&
+        regMixed2.status === 429 &&
+        hasValidRetryAfter(regMixed1.headers) &&
+        hasValidRetryAfter(regMixed2.headers),
+        `statuses=[${regMixed1.status},${regMixed2.status}], retryAfter=[${regMixed1.headers.get('retry-after')},${regMixed2.headers.get('retry-after')}]`,
     );
 
     for (let i = 0; i < 5; i += 1) {
@@ -360,16 +395,22 @@ try {
     const lockedLogin = await httpCall('POST', '/auth/login', {
         body: { email: multiEmail, password },
     });
+    const lockedLoginMixed = await httpCall('POST', '/auth/Login', {
+        body: { email: multiEmail, password },
+    });
     const otherStudentLogin = await httpCall('POST', '/auth/login', {
         body: { email: mhsEmails[0], password },
     });
     check(
         'PB02-04',
-        '5x gagal login mengunci akun itu (429) tanpa memblokir mahasiswa lain di IP sama (200)',
+        '5x gagal mengunci akun (incl. /auth/Login) 429 + Retry-After tanpa memblokir user lain (200)',
         lockedLogin.status === 429 &&
+        lockedLoginMixed.status === 429 &&
+        hasValidRetryAfter(lockedLogin.headers) &&
+        hasValidRetryAfter(lockedLoginMixed.headers) &&
         /terlalu banyak/i.test(lockedLogin.json?.message || lockedLogin.text) &&
         otherStudentLogin.status === 200,
-        `locked=${lockedLogin.status}, other=${otherStudentLogin.status}`,
+        `locked=${lockedLogin.status}, mixed=${lockedLoginMixed.status}, other=${otherStudentLogin.status}, retryAfter=${lockedLogin.headers.get('retry-after')}`,
     );
 
     const mhs2 = mhsEmails[1];
@@ -380,17 +421,23 @@ try {
         body: { email: mhs2, password },
     });
     const afterResetStatuses = [];
+    let resetRetryOk = false;
     for (let i = 0; i < 6; i += 1) {
         const res = await httpCall('POST', '/auth/login', {
             body: { email: mhs2, password: 'WrongPassword!' },
         });
         afterResetStatuses.push(res.status);
+        if (res.status === 429) {
+            resetRetryOk = hasValidRetryAfter(res.headers);
+        }
     }
     check(
         'PB02-05',
-        'Login sukses me-reset counter gagal: 5x401 lagi lalu 429 di percobaan ke-6',
-        resetLogin.status === 200 && afterResetStatuses.join(',') === '401,401,401,401,401,429',
-        `reset=${resetLogin.status}, after=[${afterResetStatuses.join(',')}]`,
+        'Login sukses me-reset counter gagal: 5x401 lagi lalu 429 + Retry-After di percobaan ke-6',
+        resetLogin.status === 200 &&
+        afterResetStatuses.join(',') === '401,401,401,401,401,429' &&
+        resetRetryOk,
+        `reset=${resetLogin.status}, after=[${afterResetStatuses.join(',')}], retryAfterOk=${resetRetryOk}`,
     );
 
     // Login IP budget used so far: 2 (A,B) + 4 (evict) + 5 (multi fail) + 1 (mhs1)
@@ -407,12 +454,49 @@ try {
     });
     check(
         'PB02-06',
-        'Batas login per IP: ke-23..60 tetap 401, ke-61 ditolak 429',
+        'Batas login per IP: ke-23..60 tetap 401, ke-61 ditolak 429 + Retry-After',
         ipCapStatuses.every((s) => s === 401) &&
         login61.status === 429 &&
-        /terlalu banyak/i.test(login61.json?.message || login61.text),
-        `cap38Ok=${ipCapStatuses.filter((s) => s === 401).length}/38, req61=${login61.status}`,
+        /terlalu banyak/i.test(login61.json?.message || login61.text) &&
+        hasValidRetryAfter(login61.headers),
+        `cap38Ok=${ipCapStatuses.filter((s) => s === 401).length}/38, req61=${login61.status}, retryAfter=${login61.headers.get('retry-after')}`,
     );
+
+    const loginMixed1 = await httpCall('POST', '/auth/Login', {
+        body: { email: `qa.kan36.loginmix1.${ts}@example.com`, password: 'WrongPassword!' },
+    });
+    const loginMixed2 = await httpCall('POST', '/auth/LOGIN', {
+        body: { email: `qa.kan36.loginmix2.${ts}@example.com`, password: 'WrongPassword!' },
+    });
+    check(
+        'PB02-08',
+        'Anti bypass URL case-insensitive IP limit: /auth/Login & /auth/LOGIN tetap 429 + Retry-After',
+        loginMixed1.status === 429 &&
+        loginMixed2.status === 429 &&
+        hasValidRetryAfter(loginMixed1.headers) &&
+        hasValidRetryAfter(loginMixed2.headers),
+        `statuses=[${loginMixed1.status},${loginMixed2.status}], retryAfter=[${loginMixed1.headers.get('retry-after')},${loginMixed2.headers.get('retry-after')}]`,
+    );
+
+    section('4. Startup Regression: TRUST_PROXY=false');
+
+    const trustProxySrv = startApiServer({ targetPort: trustProxyTestPort, trustProxy: 'false' });
+    let bootOk = false;
+    let bootDetail = '';
+    try {
+        await waitForServer(
+            trustProxySrv.child,
+            trustProxySrv.getLogs,
+            `http://127.0.0.1:${trustProxyTestPort}`,
+        );
+        bootOk = true;
+        bootDetail = `GET http://127.0.0.1:${trustProxyTestPort}/ -> 200 tanpa crash`;
+    } catch (err) {
+        bootDetail = err instanceof Error ? err.message : String(err);
+    } finally {
+        trustProxySrv.child.kill();
+    }
+    check('BOOT-01', 'Server berhasil boot saat TRUST_PROXY=false', bootOk, bootDetail);
 
     const passedCount = results.filter((r) => r.pass).length;
     const failedResults = results.filter((r) => !r.pass);

@@ -1,4 +1,8 @@
-import { INestApplication, UnauthorizedException } from '@nestjs/common';
+import {
+  INestApplication,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -16,6 +20,12 @@ import {
 import { AuthController } from './auth.controller.js';
 import { AuthGuard } from './auth.guard.js';
 import { ACCESS_TOKEN_TTL, AuthService } from './auth.service.js';
+
+function expectValidRetryAfter(res: request.Response): void {
+  const retryAfter = Number(res.headers['retry-after']);
+  expect(Number.isInteger(retryAfter)).toBe(true);
+  expect(retryAfter).toBeGreaterThanOrEqual(1);
+}
 
 describe('AuthController (HTTP & Guards)', () => {
   let app: INestApplication;
@@ -186,7 +196,7 @@ describe('AuthController (HTTP & Guards)', () => {
   });
 
   describe('Rate Limiting Ramah Jaringan Kampus / UAT (429 Too Many Requests)', () => {
-    it('harus memblokir percobaan login gagal ke-6 per IP+email tanpa mengunci user lain di IP sama', async () => {
+    it('harus memblokir percobaan login gagal ke-6 per IP+email beserta Retry-After tanpa mengunci user lain', async () => {
       mockAuthService.login.mockRejectedValue(
         new UnauthorizedException('Email atau password salah'),
       );
@@ -204,11 +214,67 @@ describe('AuthController (HTTP & Guards)', () => {
         .expect(429);
 
       expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.login);
+      expectValidRetryAfter(blockedRes);
 
       mockAuthService.login.mockResolvedValue({ statusCode: 200 });
       await request(app.getHttpServer())
         .post('/auth/login')
         .send({ email: 'ani@test.com', password: 'password123' })
+        .expect(200);
+    });
+
+    it('tidak boleh melewati rate limit login lewat URL case-insensitive (POST /auth/Login)', async () => {
+      mockAuthService.login.mockRejectedValue(
+        new UnauthorizedException('Email atau password salah'),
+      );
+
+      for (let i = 0; i < 5; i++) {
+        await request(app.getHttpServer())
+          .post('/auth/Login')
+          .send({ email: 'case@test.com', password: 'salah' })
+          .expect(401);
+      }
+
+      const blockedRes = await request(app.getHttpServer())
+        .post('/auth/Login')
+        .send({ email: 'case@test.com', password: 'salah' })
+        .expect(429);
+
+      expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.login);
+      expectValidRetryAfter(blockedRes);
+    });
+
+    it('harus me-refund kuota akun pada error validasi 400 x6 (POST /auth/login) sehingga login ke-7 tetap 200', async () => {
+      for (let i = 0; i < 6; i++) {
+        await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ email: 'refund400@test.com' })
+          .expect(400);
+      }
+
+      expect(mockAuthService.login).not.toHaveBeenCalled();
+
+      mockAuthService.login.mockResolvedValue({ statusCode: 200 });
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'refund400@test.com', password: 'password123' })
+        .expect(200);
+    });
+
+    it('harus me-refund kuota akun pada error server 500 x6 (POST /auth/login) sehingga login ke-7 tetap 200', async () => {
+      mockAuthService.login.mockRejectedValue(new InternalServerErrorException('Database error'));
+
+      for (let i = 0; i < 6; i++) {
+        await request(app.getHttpServer())
+          .post('/auth/login')
+          .send({ email: 'refund500@test.com', password: 'password123' })
+          .expect(500);
+      }
+
+      mockAuthService.login.mockResolvedValue({ statusCode: 200 });
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .send({ email: 'refund500@test.com', password: 'password123' })
         .expect(200);
     });
 
@@ -223,7 +289,7 @@ describe('AuthController (HTTP & Guards)', () => {
       }
     });
 
-    it('harus mengizinkan pendaftaran 30 email berbeda dari jaringan sama lalu memblokir ke-31', async () => {
+    it('harus mengizinkan pendaftaran 30 email berbeda dari jaringan sama lalu memblokir ke-31 dengan Retry-After', async () => {
       mockAuthService.register.mockResolvedValue({ statusCode: 201 });
 
       for (let i = 0; i < DEFAULT_REGISTER_LIMIT_PER_IP; i++) {
@@ -239,24 +305,26 @@ describe('AuthController (HTTP & Guards)', () => {
         .expect(429);
 
       expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.register);
+      expectValidRetryAfter(blockedRes);
     });
 
-    it('harus memblokir spam registrasi ke-6 pada email yang sama dengan status 429', async () => {
+    it('harus memblokir spam registrasi ke-6 pada email sama termasuk via URL case-insensitive (/auth/Register & /auth/REGISTER)', async () => {
       mockAuthService.register.mockResolvedValue({ statusCode: 201 });
 
       for (let i = 0; i < 5; i++) {
         await request(app.getHttpServer())
-          .post('/auth/register')
+          .post('/auth/Register')
           .send({ name: 'Budi', email: 'budi@test.com', password: 'password123' })
           .expect(201);
       }
 
       const blockedRes = await request(app.getHttpServer())
-        .post('/auth/register')
+        .post('/auth/REGISTER')
         .send({ name: 'Budi', email: 'budi@test.com', password: 'password123' })
         .expect(429);
 
       expect(blockedRes.body.message).toBe(THROTTLE_MESSAGES.register);
+      expectValidRetryAfter(blockedRes);
     });
   });
 

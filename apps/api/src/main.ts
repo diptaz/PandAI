@@ -10,11 +10,13 @@ async function bootstrap() {
 
   const trustProxy = process.env.TRUST_PROXY?.trim();
   if (trustProxy) {
-    const numericHops = Number(trustProxy);
-    if (Number.isInteger(numericHops) && numericHops >= 0) {
-      app.set('trust proxy', numericHops);
-    } else if (trustProxy.toLowerCase() === 'true') {
+    const lowerTrustProxy = trustProxy.toLowerCase();
+    if (/^\d+$/.test(trustProxy)) {
+      app.set('trust proxy', Number(trustProxy));
+    } else if (lowerTrustProxy === 'true') {
       app.set('trust proxy', 1);
+    } else if (lowerTrustProxy === 'false') {
+      app.set('trust proxy', false);
     } else {
       app.set('trust proxy', trustProxy);
     }

@@ -5,9 +5,12 @@ import {
     HttpException,
     HttpStatus,
     Injectable,
+    InternalServerErrorException,
     NestInterceptor,
+    SetMetadata,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import { Reflector } from '@nestjs/core';
+import type { Request, Response } from 'express';
 import { Observable, throwError } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { AUTH_THROTTLE_TTL_MS, THROTTLE_MESSAGES } from '../common/throttler/throttler.config.js';
@@ -16,6 +19,12 @@ export const DEFAULT_LOGIN_LIMIT_PER_ACCOUNT = 5;
 export const DEFAULT_LOGIN_LIMIT_PER_IP = 60;
 export const DEFAULT_REGISTER_LIMIT_PER_IP = 30;
 export const DEFAULT_REGISTER_LIMIT_PER_EMAIL = 5;
+
+export const AUTH_RATE_LIMIT_ACTION_KEY = 'authRateLimitAction';
+export type AuthRateLimitAction = 'login' | 'register';
+
+export const AuthRateLimit = (action: AuthRateLimitAction) =>
+    SetMetadata(AUTH_RATE_LIMIT_ACTION_KEY, action);
 
 const SWEEP_THRESHOLD = 500;
 
@@ -86,7 +95,12 @@ function extractNormalizedEmail(req: RateLimitRequest): string | null {
     return normalized.length > 0 ? normalized : null;
 }
 
-function throwTooManyRequests(message: string): never {
+function throwTooManyRequests(
+    message: string,
+    res: Pick<Response, 'setHeader'> | undefined,
+    retryAfterSeconds: number,
+): never {
+    res?.setHeader('Retry-After', String(Math.max(1, retryAfterSeconds)));
     throw new HttpException(
         {
             statusCode: HttpStatus.TOO_MANY_REQUESTS,
@@ -102,22 +116,21 @@ export class AuthRateLimitService {
     private readonly store = new Map<string, RateLimitEntry>();
     private lastSweepAt = 0;
 
-    checkRequest(req: RateLimitRequest): boolean {
-        const rawPath = (req.originalUrl ?? req.url ?? '').split('?')[0].replace(/\/+$/, '');
+    checkAction(
+        action: AuthRateLimitAction,
+        req: RateLimitRequest,
+        res?: Pick<Response, 'setHeader'>,
+    ): boolean {
         const now = Date.now();
         const config = readRateLimitConfig();
 
         this.maybeSweep(now, config.ttlMs);
 
-        if (rawPath.endsWith('/auth/login')) {
-            return this.checkLogin(req, now, config);
+        if (action === 'login') {
+            return this.checkLogin(req, now, config, res);
         }
 
-        if (rawPath.endsWith('/auth/register')) {
-            return this.checkRegister(req, now, config);
-        }
-
-        return true;
+        return this.checkRegister(req, now, config, res);
     }
 
     resetLoginAccount(req: LoginAttemptRequest): void {
@@ -145,18 +158,25 @@ export class AuthRateLimitService {
         }
     }
 
-    private checkLogin(req: RateLimitRequest, now: number, config: AuthRateLimitConfig): boolean {
+    private checkLogin(
+        req: RateLimitRequest,
+        now: number,
+        config: AuthRateLimitConfig,
+        res?: Pick<Response, 'setHeader'>,
+    ): boolean {
         const ip = extractClientIp(req);
         const email = extractNormalizedEmail(req);
         const ipKey = `login:ip:${ip}`;
         const accountKey = email ? `login:account:${ip}:${email}` : null;
 
-        if (accountKey && this.isLimitReached(accountKey, config.loginLimitPerAccount, now)) {
-            throwTooManyRequests(THROTTLE_MESSAGES.login);
-        }
+        const accountRetry = accountKey
+            ? this.getRetryAfterSecondsIfBlocked(accountKey, config.loginLimitPerAccount, now)
+            : null;
+        const ipRetry = this.getRetryAfterSecondsIfBlocked(ipKey, config.loginLimitPerIp, now);
 
-        if (this.isLimitReached(ipKey, config.loginLimitPerIp, now)) {
-            throwTooManyRequests(THROTTLE_MESSAGES.login);
+        if (accountRetry !== null || ipRetry !== null) {
+            const retryAfterSeconds = Math.max(accountRetry ?? 0, ipRetry ?? 0, 1);
+            throwTooManyRequests(THROTTLE_MESSAGES.login, res, retryAfterSeconds);
         }
 
         if (accountKey) {
@@ -168,18 +188,25 @@ export class AuthRateLimitService {
         return true;
     }
 
-    private checkRegister(req: RateLimitRequest, now: number, config: AuthRateLimitConfig): boolean {
+    private checkRegister(
+        req: RateLimitRequest,
+        now: number,
+        config: AuthRateLimitConfig,
+        res?: Pick<Response, 'setHeader'>,
+    ): boolean {
         const ip = extractClientIp(req);
         const email = extractNormalizedEmail(req);
         const ipKey = `register:ip:${ip}`;
         const emailKey = email ? `register:email:${ip}:${email}` : null;
 
-        if (emailKey && this.isLimitReached(emailKey, config.registerLimitPerEmail, now)) {
-            throwTooManyRequests(THROTTLE_MESSAGES.register);
-        }
+        const emailRetry = emailKey
+            ? this.getRetryAfterSecondsIfBlocked(emailKey, config.registerLimitPerEmail, now)
+            : null;
+        const ipRetry = this.getRetryAfterSecondsIfBlocked(ipKey, config.registerLimitPerIp, now);
 
-        if (this.isLimitReached(ipKey, config.registerLimitPerIp, now)) {
-            throwTooManyRequests(THROTTLE_MESSAGES.register);
+        if (emailRetry !== null || ipRetry !== null) {
+            const retryAfterSeconds = Math.max(emailRetry ?? 0, ipRetry ?? 0, 1);
+            throwTooManyRequests(THROTTLE_MESSAGES.register, res, retryAfterSeconds);
         }
 
         if (emailKey) {
@@ -190,16 +217,19 @@ export class AuthRateLimitService {
         return true;
     }
 
-    private isLimitReached(key: string, limit: number, now: number): boolean {
+    private getRetryAfterSecondsIfBlocked(key: string, limit: number, now: number): number | null {
         const entry = this.store.get(key);
         if (!entry) {
-            return false;
+            return null;
         }
         if (entry.expiresAt <= now) {
             this.store.delete(key);
-            return false;
+            return null;
         }
-        return entry.count >= limit;
+        if (entry.count >= limit) {
+            return Math.max(1, Math.ceil((entry.expiresAt - now) / 1000));
+        }
+        return null;
     }
 
     private increment(key: string, ttlMs: number, now: number): void {
@@ -227,11 +257,25 @@ export class AuthRateLimitService {
 
 @Injectable()
 export class AuthRateLimitGuard implements CanActivate {
-    constructor(private readonly rateLimitService: AuthRateLimitService) { }
+    constructor(
+        private readonly rateLimitService: AuthRateLimitService,
+        private readonly reflector: Reflector,
+    ) { }
 
     canActivate(context: ExecutionContext): boolean {
-        const req = context.switchToHttp().getRequest<RateLimitRequest>();
-        return this.rateLimitService.checkRequest(req);
+        const action = this.reflector.getAllAndOverride<AuthRateLimitAction>(
+            AUTH_RATE_LIMIT_ACTION_KEY,
+            [context.getHandler(), context.getClass()],
+        );
+
+        if (action !== 'login' && action !== 'register') {
+            throw new InternalServerErrorException('Konfigurasi rate limit autentikasi tidak valid.');
+        }
+
+        const http = context.switchToHttp();
+        const req = http.getRequest<RateLimitRequest>();
+        const res = http.getResponse<Response>();
+        return this.rateLimitService.checkAction(action, req, res);
     }
 }
 
