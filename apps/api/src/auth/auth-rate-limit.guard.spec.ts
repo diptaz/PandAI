@@ -17,21 +17,21 @@ import {
 
 class DummyAuthHandler {
     @AuthRateLimit('login')
-    login() {
+    login(this: void) {
         return true;
     }
 
     @AuthRateLimit('register')
-    register() {
+    register(this: void) {
         return true;
     }
 
     @SetMetadata(AUTH_RATE_LIMIT_ACTION_KEY, 'invalid')
-    invalidAction() {
+    invalidAction(this: void) {
         return true;
     }
 
-    unannotated() {
+    unannotated(this: void) {
         return true;
     }
 }
