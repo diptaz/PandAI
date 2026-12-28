@@ -84,6 +84,29 @@ function formatDurationLabel(hours: number): string {
     return `${rounded} jam`;
 }
 
+function formatTimeSpan(ms: number): string {
+    const totalMinutes = Math.floor(Math.abs(ms) / (1000 * 60));
+
+    if (totalMinutes < 1) {
+        return 'kurang dari 1 menit';
+    }
+
+    const days = Math.floor(totalMinutes / (60 * 24));
+    const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+    const minutes = totalMinutes % 60;
+
+    if (days >= 2) {
+        return `${days} hari`;
+    }
+
+    const parts: string[] = [];
+    if (days > 0) parts.push(`${days} hari`);
+    if (hours > 0) parts.push(`${hours} jam`);
+    if (minutes > 0 && days === 0) parts.push(`${minutes} menit`);
+
+    return parts.join(' ');
+}
+
 function resolveTaskType(rawType: string | null): MlTaskType | null {
     if (!rawType) {
         return null;
@@ -116,32 +139,14 @@ function calculateMasteryGap(confidenceLevel: number): {
 
 function buildReason(params: {
     isOverdue: boolean;
-    remainingHours: number;
+    remainingMs: number;
     estimatedHours: number | null;
     clampedMastery: number;
 }): string {
     const parts: string[] = [];
+    const span = formatTimeSpan(params.remainingMs);
 
-    if (params.isOverdue) {
-        const overdueHours = Math.abs(params.remainingHours);
-        if (overdueHours < 1) {
-            parts.push('Melewati deadline kurang dari 1 jam');
-        } else if (overdueHours < 24) {
-            const hours = Math.ceil(overdueHours);
-            parts.push(
-                hours >= 24 ? 'Melewati deadline 1 hari' : `Melewati deadline ${hours} jam`,
-            );
-        } else {
-            parts.push(`Melewati deadline ${Math.floor(overdueHours / 24)} hari`);
-        }
-    } else if (params.remainingHours < 1) {
-        parts.push('Deadline kurang dari 1 jam');
-    } else if (params.remainingHours < 24) {
-        const hours = Math.ceil(params.remainingHours);
-        parts.push(hours >= 24 ? 'Deadline 1 hari' : `Deadline ${hours} jam`);
-    } else {
-        parts.push(`Deadline ${Math.ceil(params.remainingHours / 24)} hari`);
-    }
+    parts.push(params.isOverdue ? `Melewati deadline ${span}` : `Deadline ${span}`);
 
     if (params.estimatedHours !== null) {
         parts.push(`estimasi ${formatDurationLabel(params.estimatedHours)}`);
@@ -207,7 +212,7 @@ export function calculateTaskPriority(
 
     const reason = buildReason({
         isOverdue,
-        remainingHours,
+        remainingMs,
         estimatedHours: mlDurationHours,
         clampedMastery,
     });

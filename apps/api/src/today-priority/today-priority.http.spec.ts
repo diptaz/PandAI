@@ -1,4 +1,4 @@
-import { INestApplication } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, INestApplication } from '@nestjs/common';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { ACCESS_TOKEN_TTL } from '../auth/auth.service.js';
 import { createAppValidationPipe } from '../common/pipes/app-validation.pipe.js';
+import { ProfileCompletenessGuard } from '../profile-completeness/profile-completeness.guard.js';
 import { TasksController } from '../tasks/tasks.controller.js';
 import { TasksService } from '../tasks/tasks.service.js';
 import { TodayPriorityController } from './today-priority.controller.js';
@@ -18,6 +19,10 @@ describe('TodayPriorityController (HTTP, Auth & Route Precedence)', () => {
     let app: INestApplication;
     let jwtService: JwtService;
     let validAccessToken: string;
+
+    const mockProfileCompletenessGuard = {
+        canActivate: vi.fn(),
+    };
 
     const mockTodayPriorityService = {
         getTodayTasks: vi.fn(),
@@ -34,6 +39,7 @@ describe('TodayPriorityController (HTTP, Auth & Route Precedence)', () => {
     beforeEach(async () => {
         process.env.JWT_SECRET = 'test-jwt-secret-key';
         vi.clearAllMocks();
+        mockProfileCompletenessGuard.canActivate.mockResolvedValue(true);
 
         const moduleFixture: TestingModule = await Test.createTestingModule({
             imports: [
@@ -55,7 +61,10 @@ describe('TodayPriorityController (HTTP, Auth & Route Precedence)', () => {
                     useValue: mockTasksService,
                 },
             ],
-        }).compile();
+        })
+            .overrideGuard(ProfileCompletenessGuard)
+            .useValue(mockProfileCompletenessGuard)
+            .compile();
 
         app = moduleFixture.createNestApplication();
         app.useGlobalPipes(createAppValidationPipe());
@@ -76,6 +85,7 @@ describe('TodayPriorityController (HTTP, Auth & Route Precedence)', () => {
 
     it('harus mengembalikan 401 jika header Authorization tidak disertakan', async () => {
         await request(app.getHttpServer()).get('/tasks/today').expect(401);
+        expect(mockProfileCompletenessGuard.canActivate).not.toHaveBeenCalled();
         expect(mockTodayPriorityService.getTodayTasks).not.toHaveBeenCalled();
     });
 
@@ -91,6 +101,41 @@ describe('TodayPriorityController (HTTP, Auth & Route Precedence)', () => {
             .set('Authorization', `Bearer ${refreshToken}`)
             .expect(401);
 
+        expect(mockProfileCompletenessGuard.canActivate).not.toHaveBeenCalled();
+        expect(mockTodayPriorityService.getTodayTasks).not.toHaveBeenCalled();
+    });
+
+    it('harus mengembalikan 403 jika ProfileCompletenessGuard menolak akses (profil wajib belum lengkap)', async () => {
+        const forbiddenPayload = {
+            statusCode: 403,
+            message:
+                'Akses fitur dibatasi. Lengkapi minimal satu mata kuliah beserta tingkat pemahamannya terlebih dahulu.',
+            missing_data: [
+                {
+                    field: 'courses',
+                    label: 'Mata kuliah beserta tingkat pemahaman',
+                    reason: 'Pengguna belum memiliki minimal 1 mata kuliah beserta tingkat pemahaman (1-5).',
+                },
+            ],
+            error: 'Forbidden',
+        };
+
+        mockProfileCompletenessGuard.canActivate.mockRejectedValueOnce(
+            new ForbiddenException(forbiddenPayload),
+        );
+
+        const res = await request(app.getHttpServer())
+            .get('/tasks/today')
+            .set('Authorization', `Bearer ${validAccessToken}`)
+            .expect(403);
+
+        expect(mockProfileCompletenessGuard.canActivate).toHaveBeenCalledTimes(1);
+        const execContext = mockProfileCompletenessGuard.canActivate.mock
+            .calls[0][0] as ExecutionContext;
+        expect(execContext.switchToHttp().getRequest<{ user: { sub: string } }>().user.sub).toBe(
+            USER_ID,
+        );
+        expect(res.body).toEqual(forbiddenPayload);
         expect(mockTodayPriorityService.getTodayTasks).not.toHaveBeenCalled();
     });
 
@@ -114,6 +159,7 @@ describe('TodayPriorityController (HTTP, Auth & Route Precedence)', () => {
             .set('Authorization', `Bearer ${validAccessToken}`)
             .expect(200);
 
+        expect(mockProfileCompletenessGuard.canActivate).toHaveBeenCalledTimes(1);
         expect(mockTodayPriorityService.getTodayTasks).toHaveBeenCalledWith(USER_ID);
         expect(mockTasksService.findOne).not.toHaveBeenCalled();
         expect(res.body.statusCode).toBe(200);
