@@ -8,7 +8,7 @@ Mengelola pendaftaran, login, dan sesi pengguna.
 
 **Fungsi**: Mendaftarkan akun baru agar data tugas dan jadwal tersimpan per pengguna. 
 
-**Note:** `Rate limiting: 5 percobaan setiap 15 menit. Validasi input (400) mengembalikan pesan spesifik per field dalam Bahasa Indonesia (contoh: "Nama tidak boleh kosong", "Format email tidak valid", "Password minimal 8 karakter"), dengan fallback "Data yang dikirimkan tidak sesuai dengan format yang diizinkan."` 
+**Note:** `Rate limiting (PB-02 / SP-07): dual-layer maks 30 request / 15 menit per IP + 5 request / 15 menit per IP + email (HTTP 429 + header Retry-After). Validasi input (400) mengembalikan pesan spesifik per field dalam Bahasa Indonesia (contoh: "Nama tidak boleh kosong", "Format email tidak valid", "Password minimal 8 karakter"), dengan fallback "Data yang dikirimkan tidak sesuai dengan format yang diizinkan."` 
 
 Request Body 
 
@@ -59,7 +59,8 @@ Response (429 Too Many Requests (Rate Limit Exceeded) )
 ```json
 { 
 "statusCode": 429, 
-"message": "Terlalu banyak percobaan pendaftaran. Silakan coba lagi dalam 15 menit."  
+"message": "Terlalu banyak percobaan pendaftaran. Silakan coba lagi dalam 15 menit.",
+"error": "Too Many Requests"
 } 
 ```
 
@@ -67,7 +68,7 @@ Response (429 Too Many Requests (Rate Limit Exceeded) )
 
 **Fungsi**: Masuk ke aplikasi dan mengamankan sesi.  
 
-**Note:** `Access token expire dalam 15 menit (refresh token 7 hari, disimpan ter-hash SHA-256 di database). Rate limiting: 5 percobaan setiap 15 menit. Validasi input (400) mengembalikan pesan spesifik per field dalam Bahasa Indonesia.` 
+**Note:** `Access token expire dalam 15 menit (refresh token 7 hari, disimpan ter-hash SHA-256 per sesi di tabel user_sessions, maks 5 sesi aktif per akun dengan rotasi atomik - PB-01 / SP-03). Rate limiting (PB-02 / SP-07): dual-layer maks 5 percobaan gagal / 15 menit per IP + email (di-reset saat login sukses, kuota akun dikembalikan pada error non-401) + 60 request / 15 menit per IP (HTTP 429 + header Retry-After). Validasi input (400) mengembalikan pesan spesifik per field dalam Bahasa Indonesia.` 
 
 Request Body 
 
@@ -120,7 +121,8 @@ Response (429 Too Many Requests (Rate Limit Exceeded) )
 ```json
 {
   "statusCode": 429,
-  "message": "Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit."
+  "message": "Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.",
+  "error": "Too Many Requests"
 }
 
 ```
@@ -1042,7 +1044,7 @@ Response (429 Too Many Requests)
 { 
 "statusCode": 429, 
 "message": "Anda terlalu sering melakukan generate jadwal. Silakan tunggu 1 menit sebelum mencoba lagi.",
-"error": "Too Many Request" 
+"error": "Too Many Requests" 
 } 
 ```
 
@@ -1127,7 +1129,7 @@ Response (429 Too Many Requests)
 { 
 "statusCode": 429, 
 "message": "Anda terlalu sering melakukan generate jadwal. Silakan tunggu 1 menit sebelum mencoba lagi.",
-"error": "Too Many Request" 
+"error": "Too Many Requests" 
 } 
 ```
 
@@ -1362,7 +1364,7 @@ Response (429 Too Many Requests (Rate Limit LLM Vision) )
 { 
 "statusCode": 429, 
 "message": "Batas harian unggah screenshot Anda telah habis. Silakan input manual atau coba lagi besok.",
-"error": "Too Many Request" 
+"error": "Too Many Requests" 
 } 
 ```
 
