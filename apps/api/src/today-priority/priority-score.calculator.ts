@@ -45,7 +45,7 @@ export const DEFAULT_DURATION_FALLBACK_BY_TYPE: Record<MlTaskType, number> = {
 const DEFAULT_TYPE_WEIGHT = 0.6;
 const DEFAULT_SIZE_REFERENCE = 10;
 const DEFAULT_SIZE_NORM = 0.5;
-const DEFAULT_DURATION_FALLBACK_HOURS = 2;
+export const DEFAULT_DURATION_FALLBACK_HOURS = 2;
 
 export interface PriorityTaskInput {
     id: string;
