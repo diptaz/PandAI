@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { createReporter } from './reporter.mjs';
+
+const reporter = createReporter({
+  title: 'PandAI Master Live E2E & Fault Injection Regression',
+});
+const { section, check } = reporter;
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const apiDir = path.resolve(scriptDir, '../..');
@@ -45,8 +51,8 @@ const BASE_FI = `http://127.0.0.1:${portFi}`;
 
 const distMainPath = path.join(apiDir, 'dist', 'main.js');
 if (!fs.existsSync(distMainPath)) {
-  console.error(
-    `[ERROR] File build tidak ditemukan di ${distMainPath}. Jalankan "npm run build" di apps/api terlebih dahulu.`,
+  reporter.error(
+    `File build tidak ditemukan di ${distMainPath}. Jalankan "npm run build" di apps/api terlebih dahulu.`,
   );
   process.exit(1);
 }
@@ -115,21 +121,6 @@ async function httpCall(baseUrl, method, urlPath, { token, headers: extraHeaders
   return { status: res.status, text, json };
 }
 
-const results = [];
-let currentSection = '';
-
-function section(title) {
-  currentSection = title;
-  console.log(`\n=== ${title} ===`);
-}
-
-function check(id, name, pass, detail = '') {
-  const passed = Boolean(pass);
-  results.push({ id, section: currentSection, name, pass: passed, detail });
-  const badge = passed ? 'PASS' : 'FAIL';
-  console.log(`${badge} | [${id}] ${name}${detail ? ` | ${detail}` : ''}`);
-}
-
 const runStartedAt = Date.now();
 const ts = runStartedAt;
 const isoOffsetHours = (hours) => new Date(runStartedAt + hours * 3600 * 1000).toISOString();
@@ -146,11 +137,12 @@ const srvOk = startApiServer(portMain, mlLiveUrl);
 const srvFi = startApiServer(portFi, mlDeadUrl);
 
 try {
-  console.log('PandAI Master Live E2E & Fault Injection Regression Runner');
-  console.log(`- API Build   : ${distMainPath}`);
-  console.log(`- Postgres    : 127.0.0.1:${pgPort}/${pgDb}`);
-  console.log(`- Live ML URL : ${mlLiveUrl}`);
-  console.log(`- Main Server : ${BASE_OK} | Fault-Injection Server: ${BASE_FI}`);
+  reporter.header([
+    ['API Build', distMainPath],
+    ['Postgres', `127.0.0.1:${pgPort}/${pgDb}`],
+    ['Live ML URL', mlLiveUrl],
+    ['Servers', `${BASE_OK} (main) | ${BASE_FI} (fault-injection)`],
+  ]);
 
   try {
     await pgClient.connect();
@@ -474,6 +466,27 @@ try {
     `idor=[${cIdorGet.status},${cIdorPut.status},${cIdorDel.status}]`,
   );
 
+  const pcNoTok = await httpCall(BASE_OK, 'GET', '/users/profile-completeness');
+  const pcUserB = await httpCall(BASE_OK, 'GET', '/users/profile-completeness', { token: tokB });
+  const pcUserA = await httpCall(BASE_OK, 'GET', '/users/profile-completeness', { token: tokA });
+  check(
+    'ONB-10',
+    'GET /users/profile-completeness (KAN-58: 401 unauth, User B false, User A can_access=true tanpa routines)',
+    pcNoTok.status === 401 &&
+      pcUserB.status === 200 &&
+      pcUserB.json?.can_access_features === false &&
+      pcUserB.json?.is_profile_complete === false &&
+      pcUserB.json?.missing_items?.some((m) => m.field === 'courses' && m.is_blocking === true) &&
+      pcUserA.status === 200 &&
+      pcUserA.json?.can_access_features === true &&
+      pcUserA.json?.is_profile_complete === false &&
+      pcUserA.json?.components?.courses?.total_courses === 2 &&
+      pcUserA.json?.missing_items?.length === 1 &&
+      pcUserA.json?.missing_items?.[0]?.field === 'routines' &&
+      pcUserA.json?.missing_items?.[0]?.is_blocking === false,
+    `unauth=${pcNoTok.status}, userB_access=${pcUserB.json?.can_access_features}, userA_access=${pcUserA.json?.can_access_features}`,
+  );
+
   section('4. Tasks CRUD & Live BE <-> ML Prediction (KAN-27 / FR-TSK-01..02 / FR-PRD-01)');
 
   const tCreate = await httpCall(BASE_OK, 'POST', '/tasks/create', {
@@ -774,8 +787,32 @@ try {
   const todayB = await httpCall(BASE_OK, 'GET', '/tasks/today', { token: tokB });
   check(
     'PRI-06',
-    'Isolasi multi-user GET /tasks/today (User B tidak melihat tugas User A)',
-    todayB.status === 200 && Array.isArray(todayB.json?.tasks) && todayB.json.tasks.length === 0,
+    'ProfileCompletenessGuard GET /tasks/today (User B tanpa matkul -> 403)',
+    todayB.status === 403 &&
+      Array.isArray(todayB.json?.missing_data) &&
+      todayB.json.missing_data.some((m) => m.field === 'courses') &&
+      !todayB.json?.tasks,
+    `status=${todayB.status}, missing=${(todayB.json?.missing_data || []).map((m) => m.field).join(',')}`,
+  );
+
+  const cCreateB = await httpCall(BASE_OK, 'POST', '/courses/create', {
+    token: tokB,
+    body: { name: 'Kalkulus', confidence_level: 3 },
+  });
+  const courseBId = cCreateB.json?.course?.course_id;
+  const todayBWithCourse = await httpCall(BASE_OK, 'GET', '/tasks/today', { token: tokB });
+  const cDelB = courseBId
+    ? await httpCall(BASE_OK, 'DELETE', `/courses/${courseBId}`, { token: tokB })
+    : { status: 0 };
+  check(
+    'PRI-06B',
+    'Isolasi query multi-user GET /tasks/today (User B punya matkul -> 200 [], 0 tugas User A bocor)',
+    cCreateB.status === 201 &&
+      todayBWithCourse.status === 200 &&
+      Array.isArray(todayBWithCourse.json?.tasks) &&
+      todayBWithCourse.json.tasks.length === 0 &&
+      cDelB.status === 200,
+    `create=${cCreateB.status}, today=${todayBWithCourse.status} (len=${todayBWithCourse.json?.tasks?.length}), cleanup=${cDelB.status}`,
   );
 
   const [idOverdue, idMepet, idNullStatus] = kan29TaskIds;
@@ -853,8 +890,13 @@ try {
   const todayEmptyAgain = await httpCall(BASE_OK, 'GET', '/tasks/today', { token: tokA });
   check(
     'CLN-01',
-    'DELETE /courses/:id cascade tasks & GET /tasks/today kembali kosong []',
-    delC1.status === 200 && delC2.status === 200 && todayEmptyAgain.json?.tasks?.length === 0,
+    'DELETE /courses/:id cascade tasks & GET /tasks/today terkunci kembali 403 (KAN-58)',
+    delC1.status === 200 &&
+      delC2.status === 200 &&
+      todayEmptyAgain.status === 403 &&
+      Array.isArray(todayEmptyAgain.json?.missing_data) &&
+      todayEmptyAgain.json.missing_data.some((m) => m.field === 'courses'),
+    `del=[${delC1.status},${delC2.status}], today=${todayEmptyAgain.status}`,
   );
 
   let authHit429At = null;
@@ -893,32 +935,16 @@ try {
     `hit429_at=${restHit429At}, message=${JSON.stringify(restMsg429)}`,
   );
 
-  const passedCount = results.filter((r) => r.pass).length;
-  const failedResults = results.filter((r) => !r.pass);
-  const durationMs = Date.now() - runStartedAt;
-
-  console.log('\n============================================================');
-  console.log(
-    `MASTER LIVE E2E SUMMARY: ${passedCount}/${results.length} PASS | ${failedResults.length} FAIL | ${totalHttpRequests} HTTP reqs | ${(durationMs / 1000).toFixed(2)}s`,
-  );
-  console.log('============================================================');
-
-  if (failedResults.length > 0) {
-    console.error('\nFailed checks:');
-    for (const f of failedResults) {
-      console.error(`- [${f.id}] ${f.name}: ${f.detail}`);
-    }
-    process.exitCode = 1;
-  }
+  reporter.summary({ totalHttpRequests, runStartedAt });
 } catch (err) {
-  console.error(`\n[ERROR] ${err instanceof Error ? err.message : String(err)}`);
+  reporter.error(err instanceof Error ? err.message : String(err));
   process.exitCode = 1;
 } finally {
   if (pgConnected) {
     try {
       await pgClient.query('DELETE FROM users WHERE email = ANY($1::text[])', [createdEmails]);
     } catch (cleanupErr) {
-      console.error('[WARN] Cleanup synthetic test users failed:', cleanupErr?.message || cleanupErr);
+      reporter.warn(`Cleanup synthetic test users failed: ${cleanupErr?.message || cleanupErr}`);
     }
     await pgClient.end().catch(() => {});
   }

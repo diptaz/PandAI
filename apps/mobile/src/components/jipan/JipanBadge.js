@@ -27,7 +27,8 @@ export default function JipanBadge() {
         <Part source={a.tangan} w={41.738} h={14.283} x={-2.917} y={15.88} />
         <Part source={a.kaki} w={22.836} h={13.016} x={6.307} y={28.984} />
         <Part source={a.badanKepala} w={25.69} h={35.623} x={4.881} y={1.478} />
-        <Part source={a.garisHitamBadan} w={25.69} h={6.98} x={4.881} y={18.614} />
+        {/* Overlap 0.25px past the body edges to hide the anti-aliasing seam. */}
+        <Part source={a.garisHitamBadan} w={25.69 + 0.5} h={6.98} x={4.881 - 0.25} y={18.614} />
         <Part source={a.syal} w={26.331} h={10.251} x={4.561} y={17.262} />
         <View style={styles.face}>
           <Part source={a.blushes} w={20.943} h={3.197} x={0} y={6.37} />

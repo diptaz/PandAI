@@ -23,7 +23,8 @@
     "qa:e2e:live": "node test/e2e-live/master-e2e.mjs",
     "qa:e2e:auth": "node test/e2e-live/auth-kan36-e2e.mjs",
     "qa:e2e:schedules": "node test/e2e-live/schedules-kan31-e2e.mjs",
-    "qa:e2e:schedule-edge": "node test/e2e-live/schedules-kan31-edge-e2e.mjs"
+    "qa:e2e:schedule-edge": "node test/e2e-live/schedules-kan31-edge-e2e.mjs",
+    "qa:e2e:schedule-reviews": "node test/e2e-live/schedule-reviews-kan56-e2e.mjs"
   },
   "dependencies": {
     "@nestjs/axios": "^12.0.2",

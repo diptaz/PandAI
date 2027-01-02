@@ -3,6 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { createReporter } from './reporter.mjs';
+
+const reporter = createReporter({
+    title: 'PandAI KAN-36 Auth Multi-Device & Rate-Limit Live E2E',
+});
+const { section, check } = reporter;
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const apiDir = path.resolve(scriptDir, '../..');
@@ -43,8 +49,8 @@ const BASE_URL = `http://127.0.0.1:${port}`;
 
 const distMainPath = path.join(apiDir, 'dist', 'main.js');
 if (!fs.existsSync(distMainPath)) {
-    console.error(
-        `[ERROR] File build tidak ditemukan di ${distMainPath}. Jalankan "npm run build" di apps/api terlebih dahulu.`,
+    reporter.error(
+        `File build tidak ditemukan di ${distMainPath}. Jalankan "npm run build" di apps/api terlebih dahulu.`,
     );
     process.exit(1);
 }
@@ -132,20 +138,6 @@ async function httpCall(method, urlPath, { token, body } = {}) {
     return { status: res.status, text, json, headers: res.headers };
 }
 
-const results = [];
-let currentSection = '';
-
-function section(title) {
-    currentSection = title;
-    console.log(`\n=== ${title} ===`);
-}
-
-function check(id, name, pass, detail = '') {
-    const passed = Boolean(pass);
-    results.push({ id, section: currentSection, name, pass: passed, detail });
-    console.log(`${passed ? 'PASS' : 'FAIL'} | [${id}] ${name}${detail ? ` | ${detail}` : ''}`);
-}
-
 const runStartedAt = Date.now();
 const ts = runStartedAt;
 const password = 'Kan36QaPassword123!';
@@ -156,10 +148,11 @@ let pgConnected = false;
 const srv = startApiServer();
 
 try {
-    console.log('PandAI KAN-36 Auth Multi-Device & Rate-Limit Live E2E Runner');
-    console.log(`- API Build : ${distMainPath}`);
-    console.log(`- Postgres  : 127.0.0.1:${pgPort}/${pgDb}`);
-    console.log(`- Server    : ${BASE_URL}`);
+    reporter.header([
+        ['API Build', distMainPath],
+        ['Postgres', `127.0.0.1:${pgPort}/${pgDb}`],
+        ['Server', BASE_URL],
+    ]);
 
     try {
         await pgClient.connect();
@@ -371,11 +364,14 @@ try {
         `cap17Ok=${regCapStatuses.filter((s) => s === 201).length}/17, req31=${reg31.status}, retryAfter=${reg31.headers.get('retry-after')}`,
     );
 
+    const regMixEmail1 = `qa.kan36.regmix1.${ts}@example.com`;
+    const regMixEmail2 = `qa.kan36.regmix2.${ts}@example.com`;
+    createdEmails.push(regMixEmail1, regMixEmail2);
     const regMixed1 = await httpCall('POST', '/auth/Register', {
-        body: { name: 'Mixed 1', email: `qa.kan36.regmix1.${ts}@example.com`, password },
+        body: { name: 'Mixed 1', email: regMixEmail1, password },
     });
     const regMixed2 = await httpCall('POST', '/auth/REGISTER', {
-        body: { name: 'Mixed 2', email: `qa.kan36.regmix2.${ts}@example.com`, password },
+        body: { name: 'Mixed 2', email: regMixEmail2, password },
     });
     check(
         'PB02-07',
@@ -498,32 +494,16 @@ try {
     }
     check('BOOT-01', 'Server berhasil boot saat TRUST_PROXY=false', bootOk, bootDetail);
 
-    const passedCount = results.filter((r) => r.pass).length;
-    const failedResults = results.filter((r) => !r.pass);
-    const durationMs = Date.now() - runStartedAt;
-
-    console.log('\n============================================================');
-    console.log(
-        `KAN-36 AUTH LIVE E2E SUMMARY: ${passedCount}/${results.length} PASS | ${failedResults.length} FAIL | ${totalHttpRequests} HTTP reqs | ${(durationMs / 1000).toFixed(2)}s`,
-    );
-    console.log('============================================================');
-
-    if (failedResults.length > 0) {
-        console.error('\nFailed checks:');
-        for (const f of failedResults) {
-            console.error(`- [${f.id}] ${f.name}: ${f.detail}`);
-        }
-        process.exitCode = 1;
-    }
+    reporter.summary({ totalHttpRequests, runStartedAt });
 } catch (err) {
-    console.error(`\n[ERROR] ${err instanceof Error ? err.message : String(err)}`);
+    reporter.error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;
 } finally {
     if (pgConnected) {
         try {
             await pgClient.query('DELETE FROM users WHERE email = ANY($1::text[])', [createdEmails]);
         } catch (cleanupErr) {
-            console.error('[WARN] Cleanup synthetic test users failed:', cleanupErr?.message || cleanupErr);
+            reporter.warn(`Cleanup synthetic test users failed: ${cleanupErr?.message || cleanupErr}`);
         }
         await pgClient.end().catch(() => { });
     }

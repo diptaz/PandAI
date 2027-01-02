@@ -1,4 +1,4 @@
-import { Fredoka_600SemiBold, Fredoka_700Bold } from '@expo-google-fonts/fredoka';
+import { Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold } from '@expo-google-fonts/fredoka';
 import {
   PlusJakartaSans_400Regular,
   PlusJakartaSans_500Medium,
@@ -54,6 +54,7 @@ function RootStack() {
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
+    Fredoka_500Medium,
     Fredoka_600SemiBold,
     Fredoka_700Bold,
     PlusJakartaSans_400Regular,

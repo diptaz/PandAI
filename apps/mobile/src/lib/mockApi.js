@@ -85,3 +85,45 @@ export const mockUsersApi = {
     return { statusCode: 201, message: 'Preferensi berhasil disimpan', saved_courses: [] };
   },
 };
+
+const daysFromNowIso = (days) =>
+  new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+
+const MOCK_TODAY_TASKS = [
+  {
+    task_id: 'mock-task-1',
+    title: 'Laporan Normalisasi Database',
+    course_name: 'Database Systems',
+    deadline: daysFromNowIso(2),
+    priority_score: 84.5,
+    reason: 'Deadline 2 hari, estimasi 3.5 jam, pemahaman rendah',
+  },
+  {
+    task_id: 'mock-task-2',
+    title: 'EDA Dataset OULAD',
+    course_name: 'Machine Learning',
+    deadline: daysFromNowIso(4),
+    priority_score: 68.2,
+    reason: 'Deadline 4 hari, estimasi 2 jam',
+  },
+  {
+    task_id: 'mock-task-3',
+    title: 'Latihan Soal Integral',
+    course_name: 'Kalkulus',
+    deadline: daysFromNowIso(7),
+    priority_score: 52.1,
+    reason: 'Deadline 7 hari, estimasi 1.5 jam',
+  },
+];
+
+export const mockHomeApi = {
+  async getTodayTasks(accessToken) {
+    await wait(300);
+    const user = [...users.values()].find((u) => tokenFor(u) === accessToken);
+    if (!user) throw mockError(401, 'Sesi telah berakhir, silakan login kembali');
+    return {
+      statusCode: 200,
+      tasks: MOCK_TODAY_TASKS,
+    };
+  },
+};

@@ -9,6 +9,7 @@ import { CoursesModule } from './courses/courses.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { ProfileCompletenessModule } from './profile-completeness/profile-completeness.module.js';
 import { RoutinesModule } from './routines/routines.module.js';
+import { ScheduleReviewsModule } from './schedule-reviews/schedule-reviews.module.js';
 import { SchedulesModule } from './schedules/schedules.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
 import { TodayPriorityModule } from './today-priority/today-priority.module.js';
@@ -25,6 +26,7 @@ import { UsersModule } from './users/users.module.js';
     TodayPriorityModule,
     TasksModule,
     ProfileCompletenessModule,
+    ScheduleReviewsModule,
     SchedulesModule,
   ],
   controllers: [AppController],
