@@ -1384,13 +1384,74 @@ Response (401 Unauthorized (Masalah Token JWT) )
 
  
 
-#  **POST  /schedules/{id}/review** 
+#  **GET  /schedules/pending-reviews** 
 
-**Fungsi**: Menyimpan form review pasca-sesi (durasi aktual, status penyelesaian, rating pemahaman baru). 
+**Fungsi**: Mengambil daftar sesi belajar (`Tugas` / `Self-Study`) yang sudah berakhir dan belum direview untuk ditampilkan sebagai pengingat review pasca-sesi. 
 
 Headers: Authorization: Bearer \<jwt\_token\>
 
-Path Parameter: schedule\_id
+Query Parameters (Optional): `?include_expired=false` (default `false`; jika `false`, hanya menampilkan sesi yang belum melewati batas 24 jam pasca-sesi / `end_time + 24 jam`)
+
+Response (200 OK)
+
+```json
+{
+  "statusCode": 200,
+  "message": "Daftar sesi menunggu review berhasil diambil",
+  "pending_count": 1,
+  "pending_reviews": [
+    {
+      "schedule_id": "550e8400-e29b-41d4-a716-446655440000",
+      "task_id": "be376d7a-0df0-4b9d-910e-bd9bc2f1eb61",
+      "course_id": "fb0d0fbb-2b70-4b2a-93ee-5dc04c694196",
+      "course_name": "Basis Data Lanjut",
+      "title": "Laporan Normalisasi Database",
+      "start_time": "2027-01-02T09:00:00.000Z",
+      "end_time": "2027-01-02T11:00:00.000Z",
+      "planned_duration_hours": 2,
+      "minutes_since_ended": 20,
+      "is_reminder_due": true,
+      "auto_unconfirmed_at": "2027-01-03T11:00:00.000Z"
+    }
+  ]
+}
+```
+
+Response (400 Bad Request (Validasi Query Parameter) )
+
+```json
+{
+  "statusCode": 400,
+  "message": [
+    "Parameter include_expired harus berupa nilai boolean ('true' atau 'false')"
+  ],
+  "error": "Bad Request"
+}
+```
+
+Response (401 Unauthorized (Masalah Token JWT) )
+
+```json
+{
+  "statusCode": 401,
+  "message": "Sesi Anda tidak valid atau telah kedaluwarsa. Silakan login kembali.",
+  "error": "Unauthorized"
+}
+```
+
+#  **POST  /schedules/{id}/review** 
+
+**Fungsi**: Menyimpan form review pasca-sesi (durasi aktual, status penyelesaian, rating pemahaman baru), memperbarui `courses.confidence_level`, serta mengakumulasi `tasks.actual_duration_hours` (non-`Dibatalkan`) dan menyinkronkan status tugas secara atomik (`FOR UPDATE`). 
+
+**Note**:
+* Hanya berlaku untuk `session_type` `'Tugas'` atau `'Self-Study'` yang sudah berakhir (`now >= end_time`).
+* `actual_duration_hours`: angka desimal `0` s.d. `24` jam per sesi (dibulatkan 2 desimal).
+* `completion_status`: `'Selesai'`, `'Sebagian'`, `'Dibatalkan'`, atau `'Belum'`.
+* `new_confidence_rating`: integer `1` s.d. `5`.
+
+Headers: Authorization: Bearer \<jwt\_token\>
+
+Path Parameter: schedule\_id (UUID)
 
 Request Body 
 
@@ -1405,26 +1466,35 @@ Request Body
 Response (200 OK)
 
 ```json
-{ 
-"statusCode": 200, 
-"message": "Review berhasil disimpan", 
-"updated_schedule_status": "Sebagian", 
-"next_action_suggestion": "Tugas belum selesai, algoritma akan merekomendasikan sisa durasi di penjadwalan berikutnya" 
-} 
+{
+  "statusCode": 200,
+  "message": "Review berhasil disimpan",
+  "updated_schedule_status": "Sebagian",
+  "actual_duration_hours": 2,
+  "updated_course_confidence": 4,
+  "needs_reschedule": true,
+  "next_action_suggestion": "Tugas belum selesai, algoritma akan merekomendasikan sisa durasi di penjadwalan berikutnya"
+}
 ```
 
-Response (400 Bad Request (Validasi Input) )
+*(Catatan field respons: `updated_course_confidence` bernilai `null` jika jadwal tidak terhubung ke mata kuliah; `needs_reschedule` bernilai `true` untuk `'Sebagian'` / `'Belum'` dan `false` untuk `'Selesai'` / `'Dibatalkan'`.)*
+
+Response (400 Bad Request (Validasi Input / Parameter / State Sesi) )
 
 ```json
-{ 
-"statusCode": 400, 
-"message": [ 
-"actual_duration_hours tidak boleh bernilai negatif", 
-"completion_status harus berupa 'Selesai', 'Sebagian', atau 'Dibatalkan'", "new_confidence_rating harus bernilai antara 1 hingga 5" 
-], 
-"error": "Bad Request" 
-} 
+{
+  "statusCode": 400,
+  "message": [
+    "actual_duration_hours tidak boleh bernilai negatif",
+    "actual_duration_hours maksimal 24 jam per sesi",
+    "completion_status harus berupa 'Selesai', 'Sebagian', 'Dibatalkan', atau 'Belum'",
+    "new_confidence_rating harus bernilai antara 1 hingga 5"
+  ],
+  "error": "Bad Request"
+}
 ```
+
+*(Kondisi 400 lainnya: format `schedule_id` bukan UUID, jadwal bertipe `'Kelas'` -> `"Jadwal kelas tidak memerlukan review sesi belajar."`, atau sesi belum berakhir -> `"Sesi belajar belum berakhir sehingga belum dapat direview."`.)*
 
 Response (403 Forbidden (Schedule ID))
 
