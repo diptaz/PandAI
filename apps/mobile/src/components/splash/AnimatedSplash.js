@@ -26,11 +26,21 @@ export default function AnimatedSplash({ onFinish }) {
   const identityY = useRef(new Animated.Value(0)).current;
   const jipanY = useRef(new Animated.Value(JIPAN_HIDDEN_OFFSET)).current;
   const eyeScale = useRef(new Animated.Value(1)).current;
+  const winkOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    // Only the white eyeballs blink: they close while the "> <" wink eyes
+    // fade in over the (static) black eye patches, hold, then reverse.
     const blink = Animated.sequence([
-      Animated.timing(eyeScale, { toValue: 0.1, duration: 90, useNativeDriver: true }),
-      Animated.timing(eyeScale, { toValue: 1, duration: 120, useNativeDriver: true }),
+      Animated.parallel([
+        Animated.timing(eyeScale, { toValue: 0, duration: 90, useNativeDriver: true }),
+        Animated.timing(winkOpacity, { toValue: 1, duration: 90, useNativeDriver: true }),
+      ]),
+      Animated.delay(350),
+      Animated.parallel([
+        Animated.timing(winkOpacity, { toValue: 0, duration: 120, useNativeDriver: true }),
+        Animated.timing(eyeScale, { toValue: 1, duration: 120, useNativeDriver: true }),
+      ]),
     ]);
 
     const animation = Animated.sequence([
@@ -58,7 +68,7 @@ export default function AnimatedSplash({ onFinish }) {
 
     animation.start(({ finished }) => finished && onFinishRef.current?.());
     return () => animation.stop();
-  }, [identityOpacity, identityY, jipanY, eyeScale]);
+  }, [identityOpacity, identityY, jipanY, eyeScale, winkOpacity]);
 
   return (
     <View style={styles.screen}>
@@ -95,7 +105,7 @@ export default function AnimatedSplash({ onFinish }) {
           transform: [{ translateY: jipanY }],
         }}
       >
-        <JipanSplash eyeScale={eyeScale} />
+        <JipanSplash eyeScale={eyeScale} winkOpacity={winkOpacity} />
       </Animated.View>
     </View>
   );
