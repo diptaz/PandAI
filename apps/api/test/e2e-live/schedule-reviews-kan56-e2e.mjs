@@ -154,20 +154,20 @@ class ThrottleAwareClient {
             await this.ensureQuota(2);
         }
 
+        /** @type {Record<string, string>} */
         const headers = {};
         if (token) {
             headers.Authorization = `Bearer ${token}`;
         }
+        /** @type {{ method: string; headers: Record<string, string>; body?: string }} */
+        const fetchOptions = { method, headers };
         if (body !== undefined) {
             headers['Content-Type'] = 'application/json';
+            fetchOptions.body = JSON.stringify(body);
         }
 
         const startedAt = Date.now();
-        const res = await fetch(`${this.baseUrl}${path}`, {
-            method,
-            headers,
-            body: body !== undefined ? JSON.stringify(body) : undefined,
-        });
+        const res = await fetch(`${this.baseUrl}${path}`, fetchOptions);
         const endedAt = Date.now();
         const rawText = await res.text();
         const data = safeParseJson(rawText);
@@ -900,6 +900,7 @@ async function main() {
             assert.equal(badUuid.status, 400);
             assertMessageContains(badUuid.body, EXPECTED_MESSAGES.invalidScheduleId);
 
+            /** @type {Array<[string, Record<string, unknown>, string]>} */
             const cases = [
                 ['body kosong', {}, EXPECTED_MESSAGES.actualDurationNotNumber],
                 [
@@ -1432,6 +1433,115 @@ async function main() {
                     (item) => item.task_id === taskB && item.completion_status === 'Belum',
                 ),
                 `Sesi baru hasil generate harus tampil di GET /schedules (today=${todayWib})`,
+            );
+        });
+
+        // 13. Uji regresi Opsi 3: sesi 'Belum' dengan actual_duration_hours > 0 ikut kurangi sisa durasi & terlindung dari deleteMany
+        await runTest('Opsi 3 (User B): sesi Belum dengan durasi > 0 kurangi sisa jam & tidak terhapus saat regenerate', async () => {
+            const taskBBelum = await insertTask({
+                userId: userB.id,
+                courseId: courseB,
+                title: 'Tugas Belum Parsial Opsi 3',
+                taskType: 'coding',
+                taskSize: 8,
+                deadline: makeWibDate(plusDaysWib(3), 23, 59),
+                estimatedHours: 3,
+            });
+            const schedBBelumPast = await insertSchedule({
+                userId: userB.id,
+                taskId: taskBBelum,
+                courseId: courseB,
+                sessionType: 'Tugas',
+                startTime: minAgo(200),
+                endTime: minAgo(140),
+            });
+
+            const revBelum = await client.request('POST', `/schedules/${schedBBelumPast}/review`, {
+                token: userB.accessToken,
+                body: {
+                    actual_duration_hours: 1,
+                    completion_status: 'Belum',
+                    new_confidence_rating: 4,
+                },
+            });
+            assert.equal(revBelum.status, 200);
+            assert.equal(revBelum.body.updated_schedule_status, 'Belum');
+            assert.equal(revBelum.body.actual_duration_hours, 1);
+            assert.equal(revBelum.body.needs_reschedule, true);
+
+            const taskAfterRev = await getTaskRow(taskBBelum);
+            assert.equal(taskAfterRev.actual_duration_hours, 1);
+            assert.equal(taskAfterRev.completion_status, 'Belum');
+
+            // Sesi masa depan berstatus 'Belum' yang sudah punya actual_duration_hours (0.5 & 0)
+            // tidak boleh ikut terhapus saat regenerate dan 0 jam tidak menambah completed_hours.
+            const schedBBelumFutureReviewed = await insertSchedule({
+                userId: userB.id,
+                taskId: taskBBelum,
+                courseId: courseB,
+                sessionType: 'Tugas',
+                startTime: makeWibDate(plusDaysWib(2), 19, 0),
+                endTime: makeWibDate(plusDaysWib(2), 19, 30),
+                completionStatus: 'Belum',
+                actualDurationHours: 0.5,
+                newConfidenceRating: 3,
+            });
+            const schedBBelumZeroFuture = await insertSchedule({
+                userId: userB.id,
+                taskId: taskBBelum,
+                courseId: courseB,
+                sessionType: 'Tugas',
+                startTime: makeWibDate(plusDaysWib(2), 19, 30),
+                endTime: makeWibDate(plusDaysWib(2), 20, 0),
+                completionStatus: 'Belum',
+                actualDurationHours: 0,
+                newConfidenceRating: 2,
+            });
+
+            const genRes = await client.request('POST', '/schedules/generate', {
+                token: userB.accessToken,
+                body: { target_date: tomorrowWib, auto_fill_study: false },
+            });
+            assert.equal(genRes.status, 200);
+            assert.equal(genRes.body.status, 'success');
+
+            const keptPast = await getScheduleRow(schedBBelumPast);
+            assert.ok(keptPast, 'schedBBelumPast harus tetap ada');
+            assert.equal(keptPast.actual_duration_hours, 1);
+            assert.equal(keptPast.completion_status, 'Belum');
+
+            const keptFuture = await getScheduleRow(schedBBelumFutureReviewed);
+            assert.ok(keptFuture, 'schedBBelumFutureReviewed tidak boleh terhapus saat regenerate');
+            assert.equal(keptFuture.actual_duration_hours, 0.5);
+            assert.equal(keptFuture.completion_status, 'Belum');
+
+            const keptZero = await getScheduleRow(schedBBelumZeroFuture);
+            assert.ok(keptZero, 'schedBBelumZeroFuture (0 jam) tidak boleh terhapus saat regenerate');
+            assert.equal(keptZero.actual_duration_hours, 0);
+            assert.equal(keptZero.completion_status, 'Belum');
+
+            const calRes = await client.request(
+                'GET',
+                `/schedules?start_date=${yesterdayWib}&end_date=${plusDaysWib(3)}`,
+                { token: userB.accessToken },
+            );
+            assert.equal(calRes.status, 200);
+            const excludedIds = new Set([
+                schedBBelumPast,
+                schedBBelumFutureReviewed,
+                schedBBelumZeroFuture,
+            ]);
+            const generatedHours = calRes.body.schedules
+                .filter((item) => item.task_id === taskBBelum && !excludedIds.has(item.schedule_id))
+                .reduce(
+                    (sum, item) =>
+                        sum + (Date.parse(item.end_time) - Date.parse(item.start_time)) / HOUR_MS,
+                    0,
+                );
+            assert.equal(
+                Math.round(generatedHours * 100) / 100,
+                1.5,
+                `Sisa durasi harus 1.5 jam (3 - 1 - 0.5 - 0), dapat ${generatedHours}`,
             );
         });
     } finally {

@@ -402,6 +402,7 @@ describe('SchedulesService', () => {
                     user_id: USER_ID,
                     task_id: { not: null },
                     start_time: { gte: now },
+                    actual_duration_hours: null,
                     OR: [{ completion_status: null }, { completion_status: 'Belum' }],
                 },
             });

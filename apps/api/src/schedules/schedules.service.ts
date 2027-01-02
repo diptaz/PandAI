@@ -165,7 +165,8 @@ export class SchedulesService {
                 const isReplaceableUnstartedTask =
                     row.task_id !== null &&
                     row.start_time.getTime() >= regenerateCutoffUtc.getTime() &&
-                    (status === null || status === UNSTARTED_STATUS);
+                    (status === null || status === UNSTARTED_STATUS) &&
+                    row.actual_duration_hours === null;
 
                 if (
                     row.task_id !== null &&
@@ -179,9 +180,22 @@ export class SchedulesService {
                         (completedHoursByTask.get(row.task_id) ?? 0) + loggedHours,
                     );
                 } else if (
+                    row.task_id !== null &&
+                    (status === null || status === UNSTARTED_STATUS) &&
+                    row.actual_duration_hours !== null
+                ) {
+                    const loggedHours = parseLoggedHours(row.actual_duration_hours);
+                    if (loggedHours !== null && loggedHours > 0) {
+                        completedHoursByTask.set(
+                            row.task_id,
+                            (completedHoursByTask.get(row.task_id) ?? 0) + loggedHours,
+                        );
+                    }
+                } else if (
                     !isReplaceableUnstartedTask &&
                     row.task_id !== null &&
                     (status === null || status === UNSTARTED_STATUS) &&
+                    row.actual_duration_hours === null &&
                     row.end_time.getTime() > now.getTime()
                 ) {
                     // Sesi 'Belum' di tanggal sebelum target_date atau yang masih berlangsung
@@ -231,6 +245,7 @@ export class SchedulesService {
                     user_id: userId,
                     task_id: { not: null },
                     start_time: { gte: regenerateCutoffUtc },
+                    actual_duration_hours: null,
                     OR: [
                         { completion_status: null },
                         { completion_status: UNSTARTED_STATUS },
