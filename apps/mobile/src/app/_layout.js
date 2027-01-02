@@ -1,4 +1,4 @@
-import { Fredoka_600SemiBold, Fredoka_700Bold } from '@expo-google-fonts/fredoka';
+import { Fredoka_500Medium, Fredoka_600SemiBold, Fredoka_700Bold } from '@expo-google-fonts/fredoka';
 import {
   PlusJakartaSans_400Regular,
   PlusJakartaSans_500Medium,
@@ -47,6 +47,7 @@ function RootStack() {
       <Stack.Protected guard={signedIn} redirectTo="/masuk">
         <Stack.Screen name="atur-waktu-aktif" options={{ animation: 'fade' }} />
         <Stack.Screen name="hari-ini" options={{ animation: 'fade' }} />
+        <Stack.Screen name="jadwal" options={{ animation: 'fade' }} />
       </Stack.Protected>
     </Stack>
   );
@@ -54,6 +55,7 @@ function RootStack() {
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
+    Fredoka_500Medium,
     Fredoka_600SemiBold,
     Fredoka_700Bold,
     PlusJakartaSans_400Regular,
