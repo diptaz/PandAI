@@ -1,27 +1,18 @@
-## Deskripsi Perubahan
-<!-- Jelaskan secara singkat fitur, perbaikan bug, atau perubahan yang dibuat pada PR ini -->
+## Ringkasan
+<!-- Tulis 2 sampai 4 kalimat: apa yang diubah dan kenapa perlu diubah. Jangan menulis ulang isi diff baris per baris. -->
 
+Tiket: KAN-
 
-## Tipe Perubahan
-<!-- Beri tanda 'x' pada kotak yang sesuai, contoh: [x] -->
-- [ ] Fitur Baru (New Feature)
-- [ ] Perbaikan Bug (Bug Fix)
-- [ ] Perubahan UI/UX
-- [ ] Integrasi Model / Data / API
-- [ ] Refactoring / Dokumentasi
+## Perubahan Kontrak / Dampak Lintas Service
+<!-- Isi hanya jika ada endpoint baru, perubahan payload/status code, env baru, atau dampak ke FE/BE/ML. Hapus bagian ini jika tidak ada. -->
 
-## Cara Pengujian (Panduan untuk QA)
-<!-- Tuliskan langkah-langkah spesifik untuk mengetes perubahan ini di lokal/emulator -->
-1. 
-2. 
-3. 
+## Cara Uji & Bukti
+<!-- Tulis command tes lokal lalu tempel ringkasan hasil atau screenshot. Jangan menulis ulang daftar skenario yang sudah tercetak di log tes. -->
 
-## Bukti Pengujian (Screenshot / Screen Record)
-<!-- Lampirkan foto atau video bukti bahwa fitur berjalan normal dan tidak error di perangkat lokal -->
+## Pertanyaan / Catatan untuk Reviewer (Opsional)
+<!-- Tulis pertanyaan atau keputusan yang butuh masukan QA, PO, atau dev lain. Hapus bagian ini jika tidak ada. -->
 
-
-## Checklist Developer Sebelum Submit
-- [ ] Kode sudah di-build dan dijalankan di lokal tanpa error/crash.
-- [ ] Sudah melakukan `git pull origin main` terbaru dan menyelesaikan *merge conflict* (jika ada).
-- [ ] Tidak ada *hardcoded credentials*, API key, atau file sampah yang ikut ter-push.
-- [ ] Fitur sudah sesuai dengan *requirement* aplikasi PandAI.
+## Checklist
+- [ ] Sudah sinkron dengan `integration/pandai` terbaru tanpa merge conflict.
+- [ ] Tidak ada credential, file `.env`, atau file lokal yang ikut ter-commit.
+- [ ] Cakupan perubahan sesuai tiket (atau catatan ketidaksesuaian sudah ditulis di bagian Pertanyaan).
